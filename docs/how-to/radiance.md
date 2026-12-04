@@ -1,7 +1,7 @@
 ---
 type: How-To
 title: "kinoite-north: radiance Qwen3.8-27B MXFP4 (rootless Quadlet)"
-description: "Rootless Quadlet serving Qwen3.8-27B at MXFP4 with a merged DFlash2 drafter via StillDeadcode's radiance engine (C++/HIP, no vLLM): TP=2, up to 8 sequences, 262k context; the model is AMD's Quark/AWQ post-training quantization of the released model. Four alternates serve the same port and model id: radiance-fp8 (27B FP8), radiance-flash (Qwen3.8 Flash Next, the 177B MoE, 200k context), radiance-flash2 (Flash Next as IQR-V4 on radiance 2.2.0) and radiance-iq8 (27B as IQ8R on radiance 2.2.0). Ships at /etc/containers/systemd/users/radiance{,-fp8,-flash,-flash2,-iq8}.container, not enabled."
+description: "Rootless Quadlet serving Qwen3.8-27B at MXFP4 with a merged DFlash2 drafter via StillDeadcode's radiance engine (C++/HIP, no vLLM): TP=2, up to 8 sequences, 262k context; the model is AMD's Quark/AWQ post-training quantization of the released model. Five alternates serve the same port and model id: radiance-fp8 (27B FP8), radiance-flash (Qwen3.8 Flash Next, the 177B MoE, 200k context), radiance-flash2 (Flash Next as IQR-V4 on radiance 2.2.0), radiance-iq8 (27B as IQ8R on radiance 2.2.0) and radiance-qwen4 (Qwen4-35B-A3B as IQ8R on radiance 2.5.0). Ships at /etc/containers/systemd/users/radiance{,-fp8,-flash,-flash2,-iq8,-qwen4}.container, not enabled."
 ---
 
 # kinoite-north: radiance Qwen3.8-27B MXFP4 (rootless Quadlet)
@@ -72,7 +72,8 @@ Nothing to start. In the nuc's Grafana:
   `radiance:kv_cache_max_tokens`, which differs per unit.
 - **Logs:** `{service_namespace="north", service_name="radiance.service"}` in
   Loki. Swap in `radiance-fp8.service`, `radiance-flash.service`,
-  `radiance-flash2.service` or `radiance-iq8.service` for the others.
+  `radiance-flash2.service`, `radiance-iq8.service` or `radiance-qwen4.service`
+  for the others.
 
 Check the agent:
 
@@ -105,12 +106,12 @@ request that names a field keeps its own value. `curl -s
 127.0.0.1:8005/server_info` lists every effective default under
 `request_defaults`.
 
-## The other four units
+## The other five units
 
-Four more units serve the same port and model id `Qwen3.8`, so a client needs no
-change. All five conflict, so starting one stops whichever is running:
+Five more units serve the same port and model id `Qwen3.8`, so a client needs no
+change. All six conflict, so starting one stops whichever is running:
 
-    systemctl --user start radiance-fp8      # or radiance-flash, radiance-flash2, radiance-iq8
+    systemctl --user start radiance-fp8      # or radiance-flash, radiance-flash2, radiance-iq8, radiance-qwen4
     journalctl --user -u radiance-fp8 -f
     systemctl --user start radiance          # and back
 
@@ -182,18 +183,40 @@ drafter. It is the 2.x counterpart of `radiance-fp8`, which 2.x cannot load.
   Code is not benched.
 - **Thinking, sampling and the API are the same** as `radiance-flash2`.
 
+**`radiance-qwen4`**: Qwen4-35B-A3B, a different model: a MoE with about 3B
+active parameters a token, as `qwen4-35b-a3b-iq8r-df2.rad` (rotated int8
+throughout, with a merged DFlash2 drafter). It runs radiance 2.5.0, the first
+release that loads Qwen4, and answers as `Qwen3.8` like the others.
+- **The first start downloads 58 GB.** The file's name is not its repo's
+  (`qwen4-35b-a3b-iq8r-rtn`); the unit passes both.
+- **Its settings are a YAML file,** `/etc/radiance/radiance-qwen4.yaml`: the
+  model card's (200,000 tokens, 16 sequences, int8 KV, 32 checkpoint slots),
+  with the 19 GiB n-gram table read from disk rather than pinned in host RAM.
+- **Memory:** both cards are taken whole. The KV pool is 2,104,532 tokens, about
+  ten full-length sessions. About 3.4 GiB of host RAM stays pinned
+  (docs/runs/2026-12-04-radiance-250-qwen4-trial.md).
+- **Effort levels differ.** Its template takes `low`, `high` and `xhigh`, not
+  `medium`. The unit defaults to `high` and maps `medium` to `high`, `max` to
+  `xhigh` and `minimal` to `low`. `none` turns thinking off, as elsewhere;
+  `off` is refused with HTTP 400.
+- **Speed in a short trial:** 181–388 tok/s single-stream decode with thinking
+  off, about 450 tok/s combined over four streams, and prefill about 12,700
+  tok/s at 41K tokens (docs/runs/2026-12-04-radiance-250-qwen4-trial.md).
+  Quality and code are not benched.
+
 Delete a file once you're done with that unit:
 
     rm ~/.local/share/models/radiance-engine/qwen3.8-27b-fp8.rad*
     rm ~/.local/share/models/radiance-engine/qwen3.8-next-flash-fp8-iq4r-moe.rad*
     rm ~/.local/share/models/radiance-engine/qwen3.8-next-flash-iqr-v4.rad*
     rm ~/.local/share/models/radiance-engine/qwen3.8-27b-iq8r-dflash.rad*
+    rm ~/.local/share/models/radiance-engine/qwen4-35b-a3b-iq8r-df2.rad*
 
 ## Switching back to lemonade
 
 These cannot run at once. None is enabled, so each is a command away:
 
-    systemctl --user stop radiance radiance-fp8 radiance-flash radiance-flash2 radiance-iq8 && systemctl --user start lemonade
+    systemctl --user stop radiance radiance-fp8 radiance-flash radiance-flash2 radiance-iq8 radiance-qwen4 && systemctl --user start lemonade
 
 lemonade serves `127.0.0.1:13305/api/v1` with model id `Qwen3.8-27B-Q8XL`. A
 client configured for one needs its base URL and model id changed for the other.

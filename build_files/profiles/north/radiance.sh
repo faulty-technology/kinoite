@@ -1,8 +1,8 @@
 #!/bin/bash
 set -ouex pipefail
 
-# radiance: Qwen3.8 on StillDeadcode's standalone radiance engine (C++/HIP, no vLLM). A
-# hand-started LLM stack beside lemonade, vLLM and LLaMA-Factory, on :8005. Five units serve
+# radiance: Qwen3.8 and Qwen4 on StillDeadcode's standalone radiance engine (C++/HIP, no vLLM). A
+# hand-started LLM stack beside lemonade, vLLM and LLaMA-Factory, on :8005. Six units serve
 # the same port and model id with different models, and any one can be started:
 #   radiance         27B MXFP4 with a merged DFlash2 drafter: AMD's post-training quant (Quark with
 #                    AWQ), byte for byte, not a 4-bit-trained model. Engine 1.17.0.
@@ -10,29 +10,33 @@ set -ouex pipefail
 #   radiance-flash   Flash Next, the 177B MoE: 4-bit experts, int8 trunk, MTP drafting. Engine 1.17.0.
 #   radiance-flash2  Flash Next as IQR-V4 on engine 2.2.0, which refuses the other units' files.
 #   radiance-iq8     27B as IQ8R, a rotated int8 trunk with an int8 DFlash2 drafter. Engine 2.2.0.
+#   radiance-qwen4   Qwen4-35B-A3B, a MoE, as IQ8R with a merged DFlash2 drafter. Engine 2.5.0.
 # They conflict, so starting one stops the others. 1.17.0 takes its settings as flags; 2.x reads
 # one YAML file, written to /etc/radiance/<unit>.yaml and mounted where the engine is told to read
-# it. Why this engine replaced the patched-vLLM stack:
+# it; 2.5.0 is the first that loads Qwen4. Why this engine replaced the patched-vLLM stack:
 # docs/decisions/2026-10-18-radiance-engine-over-vllm-radiance.md. The 1.17.0 units compared:
 # docs/runs/2026-11-07-radiance-1170-code-fp8-vs-mxfp4.md, docs/runs/2026-11-08-radiance-1170-flash-next.md.
 command -v podman >/dev/null || { echo "radiance.sh: missing podman" >&2; exit 1; }
 
 IMAGE=docker.io/stilldeadcode/radiance@sha256:c2acbaa373c89272ec47a22befa1cf04d2ddf1de51c2baf534f5273e517f7100
 IMAGE2=docker.io/stilldeadcode/radiance@sha256:a70008971617b615ab01cca61d856003160b52c1d73866b0b88420af634cefa2
+IMAGE3=docker.io/stilldeadcode/radiance@sha256:8d34f9aeff9848da8b3bb7a0f5bccc69293bb238c43f9aca82286343834ce30d
 
 ### 1. Host-side prepare
 install -D -m 0755 /dev/stdin /usr/libexec/kinoite-radiance-prepare << 'PREPAREEOF'
 #!/bin/bash
 # ExecStartPre of the radiance units, on the host. Makes sure the pinned .rad container is on disk,
-# downloading it when missing and checking its sha256 once. <name> is both the Hugging Face repo
-# under StillDeadcode and the file's stem. Fails closed: the server cannot run without it.
+# downloading it when missing and checking its sha256 once. <repo> is the Hugging Face repo under
+# StillDeadcode; <file> is the .rad's stem, and the repo's name when left out. Fails closed: the
+# server cannot run without it.
 set -euo pipefail
 
-usage="usage: kinoite-radiance-prepare <models-dir> <name> <rev> <sha256>"
+usage="usage: kinoite-radiance-prepare <models-dir> <repo> <rev> <sha256> [<file>]"
 models=${1:?$usage}
-name=${2:?$usage}
+repo=${2:?$usage}
 rev=${3:?$usage}
 sha=${4:?$usage}
+name=${5:-$repo}
 rad=$models/$name.rad
 # Written after a full-file check, so later starts skip hashing 19–122 GB.
 ok=$rad.sha256-ok
@@ -55,7 +59,7 @@ fi
 part=$rad.$rev.part
 echo "kinoite-radiance-prepare: fetching $name"
 curl -fLC - --retry 5 --retry-delay 10 -sS -o "$part" \
-    "https://huggingface.co/StillDeadcode/$name/resolve/$rev/$name.rad"
+    "https://huggingface.co/StillDeadcode/$repo/resolve/$rev/$name.rad"
 echo "kinoite-radiance-prepare: checking sha256"
 got=$(sha256sum "$part" | cut -c1-64)
 if [ "$got" != "$sha" ]; then
@@ -73,27 +77,29 @@ bash -n /usr/libexec/kinoite-radiance-prepare
 # rootless units.
 mkdir -p /etc/containers/systemd/users /etc/radiance
 
-UNITS=(radiance radiance-fp8 radiance-flash radiance-flash2 radiance-iq8)
+UNITS=(radiance radiance-fp8 radiance-flash radiance-flash2 radiance-iq8 radiance-qwen4)
 
 # Sampling and reasoning defaults, shared by every unit, match the stack this replaced: a request
-# that names its own wins.
+# that names its own wins. The Qwen3.8 template takes low, medium and xhigh; the 2.x units carry
+# the reasoning lines in their shape, since Qwen4's template takes another set.
 SHARED_FLAGS='--temp 0.7 --top-p 0.95 --top-k 20 \
     --reasoning-effort medium --reasoning-effort-map high=xhigh,max=xhigh,minimal=low'
 SHARED_YAML='    temp: 0.7
     top-p: 0.95
-    top-k: 20
-    reasoning-effort: medium
+    top-k: 20'
+REASONING38='    reasoning-effort: medium
     reasoning-effort-map: {high: xhigh, max: xhigh, minimal: low}'
 
-# write_unit <unit> <model> <image> <name> <rev> <sha256> <size> <shape>
-# <shape> is the model's own settings: flags for $IMAGE, YAML lines of its model entry for
-# $IMAGE2. Same model id on every unit, so a client switches by starting another.
+# write_unit <unit> <model> <image> <repo> <rev> <sha256> <size> <shape> [<file>]
+# <shape> is the model's own settings: flags for $IMAGE, YAML lines of its model entry for the 2.x
+# images. <file> is the .rad's stem when it is not the repo's name. Same model id on every unit,
+# so a client switches by starting another.
 write_unit() {
-    local unit=$1 model=$2 image=$3 name=$4 rev=$5 sha=$6 size=$7 shape=$8 others=() u
-    local config='' exec
+    local unit=$1 model=$2 image=$3 repo=$4 rev=$5 sha=$6 size=$7 shape=$8 name=${9:-$4}
+    local others=() u config='' exec
     for u in "${UNITS[@]}"; do [ "$u" = "$unit" ] || others+=("$u.service"); done
 
-    if [ "$image" = "$IMAGE2" ]; then
+    if [ "$image" != "$IMAGE" ]; then
         cat > "/etc/radiance/$unit.yaml" << YAMLEOF
 server:
   host: 127.0.0.1
@@ -115,7 +121,7 @@ YAMLEOF
 
     cat > "/etc/containers/systemd/users/$unit.container" << QUADLETEOF
 [Unit]
-Description=radiance Qwen3.8 $model (radiance engine, dual R9700)
+Description=radiance $model (radiance engine, dual R9700)
 Documentation=https://codeberg.org/StillDeadcode/radiance
 Documentation=file:///usr/share/kinoite/radiance.md
 
@@ -167,7 +173,7 @@ ExecStartPre=/usr/bin/mkdir -p %h/.local/share/models/radiance-engine
 # under systemd (see vllm.sh).
 ExecStartPre=/bin/sh -c 'podman image exists $image || podman pull $image'
 
-ExecStartPre=/usr/libexec/kinoite-radiance-prepare %h/.local/share/models/radiance-engine $name $rev $sha
+ExecStartPre=/usr/libexec/kinoite-radiance-prepare %h/.local/share/models/radiance-engine $repo $rev $sha $name
 
 # No [Install] — hand-started on purpose.
 QUADLETEOF
@@ -212,7 +218,8 @@ FLASH2='    tp: 2
     draft-suffix: on
     max-num-batched-tokens: 2048
     ngram-placement: disk
-    chat-template-kwargs: {preserve_thinking: false}'
+    chat-template-kwargs: {preserve_thinking: false}
+'"$REASONING38"
 
 # The 27B shape in 2.x keys, as measured: int8 KV, and an 8448 MiB host tier for the prefix cache.
 # Evidence: docs/runs/2026-11-18-radiance-210-iqr-vs-1170-mxfp4.md.
@@ -220,23 +227,41 @@ DENSE2='    tp: 2
     max-model-len: 262144
     max-num-seqs: 8
     kv-cache-dtype: i8
-    prefix-cache-mib: 8448'
+    prefix-cache-mib: 8448
+'"$REASONING38"
 
-write_unit radiance 27B-MXFP4 "$IMAGE" qwen3.8-27b-mxfp4 \
+# Qwen4-35B-A3B: the model card's settings, with the 19 GiB n-gram table read from disk rather
+# than pinned in host RAM, which the engine picks on its own. Its template takes low, high and
+# xhigh; medium, the other units' default, is mapped to high. Evidence:
+# docs/runs/2026-12-04-radiance-250-qwen4-trial.md.
+QWEN4='    tp: 2
+    max-model-len: 200000
+    max-num-seqs: 16
+    kv-cache-dtype: i8
+    checkpoint-slots: 32
+    ngram-placement: disk
+    reasoning-effort: high
+    reasoning-effort-map: {medium: high, max: xhigh, minimal: low}'
+
+write_unit radiance 'Qwen3.8 27B-MXFP4' "$IMAGE" qwen3.8-27b-mxfp4 \
     60bd4139f335205fbc120e5534329c30b691af0e \
     a4908940c568f5f9dd24e88f46aefe9ac2ae07dfec023a2eaa1d14dcaa3df4f8 "19 GB" "$DENSE"
-write_unit radiance-fp8 27B-FP8 "$IMAGE" qwen3.8-27b-fp8 \
+write_unit radiance-fp8 'Qwen3.8 27B-FP8' "$IMAGE" qwen3.8-27b-fp8 \
     edd43fda378af6b3b5e8981b6e936145be9608fd \
     626ab844a8b45ddd5fcbb7b093700a73ed0fe0a7913a27e0eea6e72fb3f6cb1d "31 GB" "$DENSE"
-write_unit radiance-flash Flash-Next "$IMAGE" qwen3.8-next-flash-fp8-iq4r-moe \
+write_unit radiance-flash 'Qwen3.8 Flash-Next' "$IMAGE" qwen3.8-next-flash-fp8-iq4r-moe \
     8267a67384583f6be309981baf878b09ff900a9a \
     0af5e96244e80c21ac8edca1719dae49b8a201b94a2f3994c3e24026ceaa4d20 "122 GB" "$FLASH"
-write_unit radiance-flash2 Flash-Next-IQR-V4 "$IMAGE2" qwen3.8-next-flash-iqr-v4 \
+write_unit radiance-flash2 'Qwen3.8 Flash-Next-IQR-V4' "$IMAGE2" qwen3.8-next-flash-iqr-v4 \
     679c943216e5a33da5f458b5da378586219e874b \
     25aff8c950f4b823bc8b77c8184ed48827cb47058ffce08ae2c83b12e021fea0 "122 GB" "$FLASH2"
-write_unit radiance-iq8 27B-IQ8R "$IMAGE2" qwen3.8-27b-iq8r-dflash \
+write_unit radiance-iq8 'Qwen3.8 27B-IQ8R' "$IMAGE2" qwen3.8-27b-iq8r-dflash \
     c127a34140e4cbc5c7c1a1925810f323b3f10920 \
     9388f4c0d1a050b1254f5a9c0e47b7fbf753248792a29b5072f9698957badfcc "31 GB" "$DENSE2"
+write_unit radiance-qwen4 Qwen4-35B-A3B-IQ8R "$IMAGE3" qwen4-35b-a3b-iq8r-rtn \
+    7e3f4bfd8a54687af4be6066ee30508b51b7e84b \
+    0d1e5635e201971665c6e304e85fe039d8a2bbbe8d857a19f70318e9b0428494 "58 GB" "$QWEN4" \
+    qwen4-35b-a3b-iq8r-df2
 
 ### 3. On-box runbook
 # Source is docs/how-to/radiance.md.

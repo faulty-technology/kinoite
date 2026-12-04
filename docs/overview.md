@@ -38,7 +38,7 @@ wants most of both cards.
     lemonade    :13305   llama.cpp GGUF, the decode path
     vLLM        :8000    + Open WebUI :3000, the OpenAI surface
     LLaMA-Factory :7860  + Jupyter :8889, the only one that trains
-    radiance    :8005    Qwen3.8 on the radiance engine: 27B MXFP4 or FP8, or Flash Next
+    radiance    :8005    the radiance engine: Qwen3.8 27B or Flash Next, or Qwen4-35B-A3B
 
 lemonade ships Q6_K seeds with MTP and `-sm tensor` on the seven Qwen3.8-27B
 recipes (four stock Unsloth, three DavidAU `-Turbo` uncensored fine-tune), plus
@@ -111,6 +111,13 @@ both 27B builds on 1.17.0 [runs/2026-11-08-radiance-1170-flash-next.md]:
 - With 3–9 long decodes at once each stream drops to 50–60 tok/s, about half
   MXFP4's combined throughput.
 - It serves 200K, and pins 12 GiB of host RAM for experts.
+
+`radiance-qwen4` serves Qwen4-35B-A3B (IQ8R with a DFlash2 drafter) on radiance
+2.5.0, under the same port and model id. It defaults to `high` effort because its template
+refuses `medium`. A short trial on 2026-12-04 measured 181–388 tok/s single-stream and about
+450 tok/s combined over four streams. It also showed a 2.1M-token KV pool, and that reading the
+n-gram table from disk is as fast as pinning it
+[runs/2026-12-04-radiance-250-qwen4-trial.md]. Quality is unbenched.
 
 north's local `/etc/kinoite/gpu-tune.conf` sets `POWER_CAP_W=235` and a
 `FAN_CURVE`, overriding the shipped defaults; both 11-07 runs were at 235 W.

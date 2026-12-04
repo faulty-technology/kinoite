@@ -4,6 +4,17 @@ Newest first. One bullet per change to the bundle's structure or metadata; a new
 doc gets its family `index.md` line and a bullet here (see
 [how-to/maintain-okf-bundle](how-to/maintain-okf-bundle.md)).
 
+## 2026-12-04
+
+- **Build change**: `build_files/profiles/north/radiance.sh` adds `radiance-qwen4`, Qwen4-35B-A3B
+  IQ8R on radiance 2.5.0 (`IMAGE3`, `/etc/radiance/radiance-qwen4.yaml`), with its own reasoning
+  defaults since its template refuses `medium`; `kinoite-radiance-prepare` takes the `.rad`'s stem
+  when it differs from the repo's name. `services-north.sh` stops and restores it across suspend;
+  [how-to/radiance.md](how-to/radiance.md) covers it.
+- **New run**: [runs/2026-12-04-radiance-250-qwen4-trial.md](runs/2026-12-04-radiance-250-qwen4-trial.md) —
+  loads in 10–15 s, 181–388 tok/s single-stream, n-gram table on disk as fast as pinned in RAM
+  and 19 GiB less pinned memory.
+
 ## 2026-11-22
 
 - **Build change**: `build_files/profiles/north/radiance.sh` turns on radiance 2.2.0's drafting
