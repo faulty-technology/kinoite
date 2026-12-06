@@ -4,6 +4,14 @@ Newest first. One bullet per change to the bundle's structure or metadata; a new
 doc gets its family `index.md` line and a bullet here (see
 [how-to/maintain-okf-bundle](how-to/maintain-okf-bundle.md)).
 
+## 2026-12-06
+
+- **Build change**: `build_files/profiles/north/radiance.sh` moves `radiance-qwen4` to radiance
+  2.6.0 (`IMAGE3`) and drops its default effort, so `enable_thinking: false` is no longer
+  refused; [how-to/radiance.md](how-to/radiance.md) and the README's stack table follow.
+- **New run**: [runs/2026-12-06-radiance-260-qwen4.md](runs/2026-12-06-radiance-260-qwen4.md) —
+  2.6.0 against 2.5.0 for Qwen4 on two R9700: thinking switches, decode step time, prefill.
+
 ## 2026-12-04
 
 - **Build change**: `build_files/profiles/north/radiance.sh` adds `radiance-qwen4`, Qwen4-35B-A3B

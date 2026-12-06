@@ -185,24 +185,26 @@ drafter. It is the 2.x counterpart of `radiance-fp8`, which 2.x cannot load.
 
 **`radiance-qwen4`**: Qwen4-35B-A3B, a different model: a MoE with about 3B
 active parameters a token, as `qwen4-35b-a3b-iq8r-df2.rad` (rotated int8
-throughout, with a merged DFlash2 drafter). It runs radiance 2.5.0, the first
-release that loads Qwen4, and answers as `Qwen3.8` like the others.
+throughout, with a merged DFlash2 drafter). It runs radiance 2.6.0 and answers
+as `Qwen3.8` like the others.
 - **The first start downloads 58 GB.** The file's name is not its repo's
   (`qwen4-35b-a3b-iq8r-rtn`); the unit passes both.
 - **Its settings are a YAML file,** `/etc/radiance/radiance-qwen4.yaml`: the
   model card's (200,000 tokens, 16 sequences, int8 KV, 32 checkpoint slots),
   with the 19 GiB n-gram table read from disk rather than pinned in host RAM.
-- **Memory:** both cards are taken whole. The KV pool is 2,104,532 tokens, about
-  ten full-length sessions. About 3.4 GiB of host RAM stays pinned
+- **Memory:** both cards are taken whole. The KV pool is 2,075,820 tokens, about
+  ten full-length sessions (docs/runs/2026-12-06-radiance-260-qwen4.md). About
+  3.4 GiB of host RAM stays pinned
   (docs/runs/2026-12-04-radiance-250-qwen4-trial.md).
 - **Effort levels differ.** Its template takes `low`, `high` and `xhigh`, not
-  `medium`. The unit defaults to `high` and maps `medium` to `high`, `max` to
-  `xhigh` and `minimal` to `low`. `none` turns thinking off, as elsewhere;
-  `off` is refused with HTTP 400.
-- **Speed in a short trial:** 181–388 tok/s single-stream decode with thinking
-  off, about 450 tok/s combined over four streams, and prefill about 12,700
-  tok/s at 41K tokens (docs/runs/2026-12-04-radiance-250-qwen4-trial.md).
-  Quality and code are not benched.
+  `medium`. The unit sets no default, so a request that sets nothing gets the
+  template's own, `high`. It maps `medium` to `high`, `max` to `xhigh` and
+  `minimal` to `low`. `none`, `off` and `enable_thinking: false` all turn
+  thinking off.
+- **Speed in a short trial:** 162–351 tok/s single-stream decode with thinking
+  off, about 335 tok/s combined over four streams, and prefill about 12,400
+  tok/s at 41K tokens. A decode step takes 25% longer than on 2.5.0
+  (docs/runs/2026-12-06-radiance-260-qwen4.md).
 
 Delete a file once you're done with that unit:
 

@@ -10,7 +10,7 @@ set -ouex pipefail
 #   radiance-flash   Flash Next, the 177B MoE: 4-bit experts, int8 trunk, MTP drafting. Engine 1.17.0.
 #   radiance-flash2  Flash Next as IQR-V4 on engine 2.2.0, which refuses the other units' files.
 #   radiance-iq8     27B as IQ8R, a rotated int8 trunk with an int8 DFlash2 drafter. Engine 2.2.0.
-#   radiance-qwen4   Qwen4-35B-A3B, a MoE, as IQ8R with a merged DFlash2 drafter. Engine 2.5.0.
+#   radiance-qwen4   Qwen4-35B-A3B, a MoE, as IQ8R with a merged DFlash2 drafter. Engine 2.6.0.
 # They conflict, so starting one stops the others. 1.17.0 takes its settings as flags; 2.x reads
 # one YAML file, written to /etc/radiance/<unit>.yaml and mounted where the engine is told to read
 # it; 2.5.0 is the first that loads Qwen4. Why this engine replaced the patched-vLLM stack:
@@ -20,7 +20,7 @@ command -v podman >/dev/null || { echo "radiance.sh: missing podman" >&2; exit 1
 
 IMAGE=docker.io/stilldeadcode/radiance@sha256:c2acbaa373c89272ec47a22befa1cf04d2ddf1de51c2baf534f5273e517f7100
 IMAGE2=docker.io/stilldeadcode/radiance@sha256:a70008971617b615ab01cca61d856003160b52c1d73866b0b88420af634cefa2
-IMAGE3=docker.io/stilldeadcode/radiance@sha256:8d34f9aeff9848da8b3bb7a0f5bccc69293bb238c43f9aca82286343834ce30d
+IMAGE3=docker.io/stilldeadcode/radiance@sha256:b613c28243102b0f748582cd52a9bdac086789f50e0d5ff370016fd152a39c4e
 
 ### 1. Host-side prepare
 install -D -m 0755 /dev/stdin /usr/libexec/kinoite-radiance-prepare << 'PREPAREEOF'
@@ -232,15 +232,16 @@ DENSE2='    tp: 2
 
 # Qwen4-35B-A3B: the model card's settings, with the 19 GiB n-gram table read from disk rather
 # than pinned in host RAM, which the engine picks on its own. Its template takes low, high and
-# xhigh; medium, the other units' default, is mapped to high. Evidence:
-# docs/runs/2026-12-04-radiance-250-qwen4-trial.md.
+# xhigh and defaults to high itself, so the unit sets no default: a server default is an effort
+# the template sees on every request, and it refuses enable_thinking false beside one. medium,
+# the other units' default, is mapped to high. Evidence:
+# docs/runs/2026-12-04-radiance-250-qwen4-trial.md, docs/runs/2026-12-06-radiance-260-qwen4.md.
 QWEN4='    tp: 2
     max-model-len: 200000
     max-num-seqs: 16
     kv-cache-dtype: i8
     checkpoint-slots: 32
     ngram-placement: disk
-    reasoning-effort: high
     reasoning-effort-map: {medium: high, max: xhigh, minimal: low}'
 
 write_unit radiance 'Qwen3.8 27B-MXFP4' "$IMAGE" qwen3.8-27b-mxfp4 \

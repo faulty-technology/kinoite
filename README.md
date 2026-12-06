@@ -63,8 +63,13 @@ Third-party repo files are removed after install — updates come from CI image 
   | `vllm` | batched tensor-parallel inference | `systemctl --user start north-llm-pod` | `127.0.0.1:8000`, Open WebUI `:3000` | `/usr/share/kinoite/vllm.md` |
   | `llamafactory` | the only one that ***trains*** | `systemctl --user start llamafactory` | LLaMA Board `127.0.0.1:7860`, Jupyter `:8889` | `/usr/share/kinoite/llamafactory.md` |
   | `radiance` | MXFP4 27B with DFlash2 on the radiance engine | `systemctl --user start radiance` | `127.0.0.1:8005` | `/usr/share/kinoite/radiance.md` |
-  | `radiance-fp8` | the same, FP8 27B; conflicts with `radiance` | `systemctl --user start radiance-fp8` | `127.0.0.1:8005` | `/usr/share/kinoite/radiance.md` |
-  | `radiance-flash` | Qwen3.8 Flash Next 177B MoE on the radiance engine, 200K; conflicts with both | `systemctl --user start radiance-flash` | `127.0.0.1:8005` | `/usr/share/kinoite/radiance.md` |
+  | `radiance-fp8` | the same, FP8 27B | `systemctl --user start radiance-fp8` | `127.0.0.1:8005` | `/usr/share/kinoite/radiance.md` |
+  | `radiance-flash` | Qwen3.8 Flash Next 177B MoE on the radiance engine, 200K | `systemctl --user start radiance-flash` | `127.0.0.1:8005` | `/usr/share/kinoite/radiance.md` |
+  | `radiance-flash2` | the same Flash Next as IQR-V4 on radiance 2.2.0; the daily driver | `systemctl --user start radiance-flash2` | `127.0.0.1:8005` | `/usr/share/kinoite/radiance.md` |
+  | `radiance-iq8` | the 27B as IQ8R on radiance 2.2.0 | `systemctl --user start radiance-iq8` | `127.0.0.1:8005` | `/usr/share/kinoite/radiance.md` |
+  | `radiance-qwen4` | Qwen4-35B-A3B MoE as IQ8R on radiance 2.6.0, 200K | `systemctl --user start radiance-qwen4` | `127.0.0.1:8005` | `/usr/share/kinoite/radiance.md` |
+
+  The six `radiance*` units conflict with one another, so starting one stops whichever is running. Stop one with `systemctl --user stop <unit>`.
 
   First start is slow for two of them and this is expected, not a hang: `lemonade` **pulls** a multi-GB image (15 min), and `llamafactory` **builds** one against AMD's gfx1201 wheels (90 min) because no prebuilt image for this arch exists. Watch `journalctl --user -u <unit> -f`.
 
