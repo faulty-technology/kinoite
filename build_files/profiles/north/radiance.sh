@@ -231,13 +231,15 @@ DENSE2='    tp: 2
 '"$REASONING38"
 
 # Qwen4-35B-A3B: the model card's settings, with the 19 GiB n-gram table read from disk rather
-# than pinned in host RAM, which the engine picks on its own. Its template takes low, high and
+# than pinned in host RAM, which the engine picks on its own, and a 300,000-token window in place
+# of the card's 200,000. The checkpoint's own is 1,048,576; 300,000 leaves a client that compacts
+# near 262,144 its whole output budget. Its template takes low, high and
 # xhigh and defaults to high itself, so the unit sets no default: a server default is an effort
 # the template sees on every request, and it refuses enable_thinking false beside one. medium,
 # the other units' default, is mapped to high. Evidence:
 # docs/runs/2026-12-04-radiance-250-qwen4-trial.md, docs/runs/2026-12-06-radiance-260-qwen4.md.
 QWEN4='    tp: 2
-    max-model-len: 200000
+    max-model-len: 300000
     max-num-seqs: 16
     kv-cache-dtype: i8
     checkpoint-slots: 32
