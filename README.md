@@ -67,7 +67,7 @@ Third-party repo files are removed after install — updates come from CI image 
   | `radiance-flash` | Qwen3.8 Flash Next 177B MoE on the radiance engine, 200K | `systemctl --user start radiance-flash` | `127.0.0.1:8005` | `/usr/share/kinoite/radiance.md` |
   | `radiance-flash2` | the same Flash Next as IQR-V4 on radiance 2.2.0; the daily driver | `systemctl --user start radiance-flash2` | `127.0.0.1:8005` | `/usr/share/kinoite/radiance.md` |
   | `radiance-iq8` | the 27B as IQ8R on radiance 2.2.0 | `systemctl --user start radiance-iq8` | `127.0.0.1:8005` | `/usr/share/kinoite/radiance.md` |
-  | `radiance-qwen4` | Qwen4-35B-A3B MoE as IQ8R on radiance 2.6.0, 200K | `systemctl --user start radiance-qwen4` | `127.0.0.1:8005` | `/usr/share/kinoite/radiance.md` |
+  | `radiance-qwen4` | Qwen4-35B-A3B MoE as IQ8R on radiance 2.6.0, 300K | `systemctl --user start radiance-qwen4` | `127.0.0.1:8005` | `/usr/share/kinoite/radiance.md` |
 
   The six `radiance*` units conflict with one another, so starting one stops whichever is running. Stop one with `systemctl --user stop <unit>`.
 

@@ -3,7 +3,8 @@ set -ouex pipefail
 
 # radiance: Qwen3.8 and Qwen4 on StillDeadcode's standalone radiance engine (C++/HIP, no vLLM). A
 # hand-started LLM stack beside lemonade, vLLM and LLaMA-Factory, on :8005. Six units serve
-# the same port and model id with different models, and any one can be started:
+# the same port with different models, and any one can be started. The five Qwen3.8 units share
+# the model id Qwen3.8; radiance-qwen4 answers as Qwen4-35B-A3B:
 #   radiance         27B MXFP4 with a merged DFlash2 drafter: AMD's post-training quant (Quark with
 #                    AWQ), byte for byte, not a 4-bit-trained model. Engine 1.17.0.
 #   radiance-fp8     27B FP8 with the same drafter. Engine 1.17.0.
@@ -90,12 +91,13 @@ SHARED_YAML='    temp: 0.7
 REASONING38='    reasoning-effort: medium
     reasoning-effort-map: {high: xhigh, max: xhigh, minimal: low}'
 
-# write_unit <unit> <model> <image> <repo> <rev> <sha256> <size> <shape> [<file>]
+# write_unit <unit> <model> <image> <repo> <rev> <sha256> <size> <shape> [<file> [<id>]]
 # <shape> is the model's own settings: flags for $IMAGE, YAML lines of its model entry for the 2.x
-# images. <file> is the .rad's stem when it is not the repo's name. Same model id on every unit,
-# so a client switches by starting another.
+# images. <file> is the .rad's stem when it is not the repo's name. <id> is the model id the
+# unit answers to, Qwen3.8 unless given: the Qwen3.8 units share it, so a client switches between
+# them by starting another.
 write_unit() {
-    local unit=$1 model=$2 image=$3 repo=$4 rev=$5 sha=$6 size=$7 shape=$8 name=${9:-$4}
+    local unit=$1 model=$2 image=$3 repo=$4 rev=$5 sha=$6 size=$7 shape=$8 name=${9:-$4} id=${10:-Qwen3.8}
     local others=() u config='' exec
     for u in "${UNITS[@]}"; do [ "$u" = "$unit" ] || others+=("$u.service"); done
 
@@ -105,7 +107,7 @@ server:
   host: 127.0.0.1
   port: 8005
 models:
-  Qwen3.8:
+  $id:
     model: /models/$name.rad
 $shape
 $SHARED_YAML
@@ -113,7 +115,7 @@ YAMLEOF
         config="Volume=/etc/radiance/$unit.yaml:/etc/radiance/radiance.yaml:ro"
         exec='--config /etc/radiance/radiance.yaml'
     else
-        exec="--model /models/$name.rad --served-model-name Qwen3.8 \\
+        exec="--model /models/$name.rad --served-model-name $id \\
     --host 127.0.0.1 --port 8005 \\
     $shape \\
     $SHARED_FLAGS"
@@ -264,7 +266,7 @@ write_unit radiance-iq8 'Qwen3.8 27B-IQ8R' "$IMAGE2" qwen3.8-27b-iq8r-dflash \
 write_unit radiance-qwen4 Qwen4-35B-A3B-IQ8R "$IMAGE3" qwen4-35b-a3b-iq8r-rtn \
     7e3f4bfd8a54687af4be6066ee30508b51b7e84b \
     0d1e5635e201971665c6e304e85fe039d8a2bbbe8d857a19f70318e9b0428494 "58 GB" "$QWEN4" \
-    qwen4-35b-a3b-iq8r-df2
+    qwen4-35b-a3b-iq8r-df2 Qwen4-35B-A3B
 
 ### 3. On-box runbook
 # Source is docs/how-to/radiance.md.

@@ -113,7 +113,7 @@ both 27B builds on 1.17.0 [runs/2026-11-08-radiance-1170-flash-next.md]:
 - It serves 200K, and pins 12 GiB of host RAM for experts.
 
 `radiance-qwen4` serves Qwen4-35B-A3B (IQ8R with a DFlash2 drafter) on radiance
-2.6.0, under the same port and model id. It sets no default effort, so its template's own
+2.6.0, on the same port under its own model id, `Qwen4-35B-A3B`. It sets no default effort, so its template's own
 `high` applies, and it maps `medium` to `high`. Reading the n-gram table from disk is as fast
 as pinning it [runs/2026-12-04-radiance-250-qwen4-trial.md]. A short trial on 2026-12-06
 measured 162–351 tok/s single-stream, about 335 tok/s combined over four streams and a

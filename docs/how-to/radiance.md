@@ -108,8 +108,9 @@ request that names a field keeps its own value. `curl -s
 
 ## The other five units
 
-Five more units serve the same port and model id `Qwen3.8`, so a client needs no
-change. All six conflict, so starting one stops whichever is running:
+Five more units serve the same port. Four share the model id `Qwen3.8`, so a
+client needs no change; `radiance-qwen4` answers as `Qwen4-35B-A3B`, so a client
+names that id. All six conflict, so starting one stops whichever is running:
 
     systemctl --user start radiance-fp8      # or radiance-flash, radiance-flash2, radiance-iq8, radiance-qwen4
     journalctl --user -u radiance-fp8 -f
@@ -186,7 +187,7 @@ drafter. It is the 2.x counterpart of `radiance-fp8`, which 2.x cannot load.
 **`radiance-qwen4`**: Qwen4-35B-A3B, a different model: a MoE with about 3B
 active parameters a token, as `qwen4-35b-a3b-iq8r-df2.rad` (rotated int8
 throughout, with a merged DFlash2 drafter). It runs radiance 2.6.0 and answers
-as `Qwen3.8` like the others.
+as `Qwen4-35B-A3B`, not `Qwen3.8`.
 - **The first start downloads 58 GB.** The file's name is not its repo's
   (`qwen4-35b-a3b-iq8r-rtn`); the unit passes both.
 - **Its settings are a YAML file,** `/etc/radiance/radiance-qwen4.yaml`: the
