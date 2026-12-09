@@ -104,9 +104,14 @@ sed -i -e "s|@ALLOY_HOST@|${ALLOY_HOST}|g" -e "s|@ALLOY_ENDPOINT@|${ALLOY_ENDPOI
 # /var/log/journal. Alloy loads every *.alloy file in /etc/alloy/. The UI binds loopback only.
 # /var/lib/alloy holds the journal cursor, so a restart resumes where it stopped instead of
 # re-sending.
+# The container keeps the resolver settings the host had when it was created, and tailscaled being
+# started does not mean its search domain is set yet. So the unit waits for the collector's name
+# to resolve first; if it does not within a minute the start fails and Restart= tries again.
 # The /host/* mounts are a privilege increase over a journal tailer (host rootfs read-only
 # into a SecurityLabelDisable=true rootful container); they exist for prometheus.exporter.unix
 # (north's host.alloy). docs/decisions/2026-11-14-north-host-metrics-alloy-unix-exporter.md
+collector=${ALLOY_ENDPOINT#*://}
+collector=${collector%%[:/]*}
 install -D -m 0644 /dev/stdin /etc/containers/systemd/alloy.container << QUADLETEOF
 [Unit]
 Description=Grafana Alloy: ${ALLOY_HOST} telemetry to the nuc over OTLP
@@ -130,6 +135,7 @@ Exec=run --server.http.listen-addr=127.0.0.1:12345 --storage.path=/var/lib/alloy
 
 [Service]
 StateDirectory=alloy
+ExecStartPre=/usr/bin/timeout 60 /bin/sh -c 'until getent hosts ${collector} >/dev/null; do sleep 1; done'
 Restart=always
 RestartSec=10
 # The first start pulls the image.
