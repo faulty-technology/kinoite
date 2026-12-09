@@ -18,6 +18,7 @@ SHARED="$(cd "$PROFILE_DIR/../../scripts" && pwd)"
 
 # Profile-specific package set
 "$PROFILE_DIR/packages.sh"
+"$PROFILE_DIR/homelab-tools.sh"
 
 # Shared runtime setup + finalization (order: nix/fonts/services, then sign, then cleanup)
 "$SHARED/nix.sh"
