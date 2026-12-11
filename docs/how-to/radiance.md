@@ -1,7 +1,7 @@
 ---
 type: How-To
 title: "kinoite-north: radiance Qwen3.8-27B MXFP4 (rootless Quadlet)"
-description: "Rootless Quadlet serving Qwen3.8-27B at MXFP4 with a merged DFlash2 drafter via StillDeadcode's radiance engine (C++/HIP, no vLLM): TP=2, up to 8 sequences, 262k context; the model is AMD's Quark/AWQ post-training quantization of the released model. Five alternates serve the same port and model id: radiance-fp8 (27B FP8), radiance-flash (Qwen3.8 Flash Next, the 177B MoE, 200k context), radiance-flash2 (Flash Next as IQR-V4 on radiance 2.2.0), radiance-iq8 (27B as IQ8R on radiance 2.2.0) and radiance-qwen4 (Qwen4-35B-A3B as IQ8R on radiance 2.5.0). Ships at /etc/containers/systemd/users/radiance{,-fp8,-flash,-flash2,-iq8,-qwen4}.container, not enabled."
+description: "Rootless Quadlet serving Qwen3.8-27B at MXFP4 with a merged DFlash2 drafter via StillDeadcode's radiance engine (C++/HIP, no vLLM): TP=2, up to 8 sequences, 262k context; the model is AMD's Quark/AWQ post-training quantization of the released model. Five alternates serve the same port and model id: radiance-fp8 (27B FP8), radiance-flash (Qwen3.8 Flash Next, the 177B MoE, 200k context), radiance-flash2 (Flash Next as IQR-V4 on radiance 2.9.0), radiance-iq8 (27B as IQ8R on radiance 2.2.0) and radiance-qwen4 (Qwen4-35B-A3B as IQ8R on radiance 2.9.0). Ships at /etc/containers/systemd/users/radiance{,-fp8,-flash,-flash2,-iq8,-qwen4}.container, not enabled."
 ---
 
 # kinoite-north: radiance Qwen3.8-27B MXFP4 (rootless Quadlet)
@@ -143,7 +143,7 @@ MTP drafting. Its flags are its model card's.
   (docs/runs/2026-11-08-radiance-1170-flash-next.md).
 - **Thinking, sampling and the API are the same** as `radiance` above.
 
-**`radiance-flash2`**: the same Flash Next on radiance 2.2.0, as
+**`radiance-flash2`**: the same Flash Next on radiance 2.9.0, as
 `qwen3.8-next-flash-iqr-v4.rad` (IQR-V4 experts). 2.x refuses the other units'
 files, so this unit has its own image and file.
 - **The first start downloads 122 GB,** as `radiance-flash`, and it needs the
@@ -156,7 +156,7 @@ files, so this unit has its own image and file.
   the latest user message, which is the current tool chain. Without it, every
   turn's reasoning that a client sends back stays in the prompt. pi sends all
   of it. To restore that, delete the line from the YAML and restart the unit.
-- **Drafting uses 2.2.0's speculative options:** `draft-coupling: on`,
+- **Drafting uses 2.x's speculative options:** `draft-coupling: on`,
   `draft-verify: traversal`, `draft-depth: adaptive` (1 to
   `num-speculative-tokens: 5` drafts a step) and `draft-suffix: on`. Upstream
   says none changes the output distribution. Requests at temperature 0 bypass
@@ -167,7 +167,7 @@ files, so this unit has its own image and file.
   start: `journalctl --user -u radiance-flash2 | grep 'kv: the pool'`.
 - **Code scores are level** with `radiance-flash`, and it decoded about 1.8×
   faster per stream in real use, both measured on 2.1.0
-  (docs/runs/2026-11-19-radiance-210-flash-iqr-code.md). 2.2.0 is not
+  (docs/runs/2026-11-19-radiance-210-flash-iqr-code.md). 2.9.0 is not
   measured here.
 - **Thinking, sampling and the API are the same** as `radiance` above, except
   that 2.x answers only to the model id `Qwen3.8`; 1.17.0 accepts any name.
@@ -186,7 +186,7 @@ drafter. It is the 2.x counterpart of `radiance-fp8`, which 2.x cannot load.
 
 **`radiance-qwen4`**: Qwen4-35B-A3B, a different model: a MoE with about 3B
 active parameters a token, as `qwen4-35b-a3b-iq8r-df2.rad` (rotated int8
-throughout, with a merged DFlash2 drafter). It runs radiance 2.6.0 and answers
+throughout, with a merged DFlash2 drafter). It runs radiance 2.9.0 and answers
 as `Qwen4-35B-A3B`, not `Qwen3.8`.
 - **The first start downloads 58 GB.** The file's name is not its repo's
   (`qwen4-35b-a3b-iq8r-rtn`); the unit passes both.

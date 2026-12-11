@@ -113,12 +113,13 @@ both 27B builds on 1.17.0 [runs/2026-11-08-radiance-1170-flash-next.md]:
 - It serves 200K, and pins 12 GiB of host RAM for experts.
 
 `radiance-qwen4` serves Qwen4-35B-A3B (IQ8R with a DFlash2 drafter) on radiance
-2.6.0, on the same port under its own model id, `Qwen4-35B-A3B`. It sets no default effort, so its template's own
+2.9.0, on the same port under its own model id, `Qwen4-35B-A3B`. It sets no default effort, so its template's own
 `high` applies, and it maps `medium` to `high`. Reading the n-gram table from disk is as fast
 as pinning it [runs/2026-12-04-radiance-250-qwen4-trial.md]. A short trial on 2026-12-06
 measured 162–351 tok/s single-stream, about 335 tok/s combined over four streams and a
 2.08M-token KV pool; a decode step takes 25% longer than on 2.5.0, which is the price of 2.6.0's
-fix for greedy output under drafting [runs/2026-12-06-radiance-260-qwen4.md].
+fix for greedy output under drafting [runs/2026-12-06-radiance-260-qwen4.md]. 2.9.0 is
+unmeasured here.
 
 north's local `/etc/kinoite/gpu-tune.conf` sets `POWER_CAP_W=235` and a
 `FAN_CURVE`, overriding the shipped defaults; both 11-07 runs were at 235 W.
@@ -231,9 +232,9 @@ disabled.
       agentic sessions. `radiance-flash` ships the model card's flags; untried
       are `--tp-wire exact`, a prefix-cache host tier and `--expert-pin-top`.
 - [ ] **Whether `radiance-flash2` replaces `radiance-flash`.** Flash IQR-V4
-      ships on 2.2.0 beside the 1.17.0 units, and all five conflict, so either
-      Flash can be switched to. 2.2.0 is unmeasured here; upstream's notes
-      claim 8–11% faster decode steps for this file at TP 2 on two R9700s. On
+      ships on 2.9.0 beside the 1.17.0 units, and all six conflict, so either
+      Flash can be switched to. 2.2.0 and 2.9.0 are unmeasured here; upstream's
+      2.2.0 notes claim 8–11% faster decode steps for this file at TP 2 on two R9700s. On
       2.1.0, on code it was level with 1.17.0 Flash:
       Polyglot 85.8% against 87.6% (p = 0.48), LiveCodeBench 72.1% against
       68.6% (p = 0.10). It decodes faster: in real use about 1.8× per stream and
