@@ -39,57 +39,39 @@ env:
   IMAGE_REGISTRY: ghcr.io/${{ github.repository_owner }}
 
 jobs:
-  # Run A6: copyup variant of the k3s.sh hardening, re-fired after A5's
-  # apply step failed with its traceback lost to the Forbidden log channel.
-  # Insertion rewritten as single-level heredoc + awk (no python -c mangling
-  # risk, no env dependency); apply errors surface via annotations. mkdirprev
-  # dropped: A5 proved the EXDEV hits even with `previous` pre-created — the
-  # source `active` is un-renameable mid-build, not the destination.
-  # Evidence trail: runs 49032867154 / 49035553794 / 49036085857 /
-  # 49036723526.
+  # Run A7: emptyDir-store discriminator. The homelab ARS template now mounts
+  # an emptyDir at the rootless buildah store path (helmrelease v3), so layers
+  # land on the node's raw XFS instead of nested inside the pod's overlayfs
+  # rootfs — the one variable never tested independently (every passing env
+  # ran buildah on a regular fs; every failing variant ran nested). Plain nuc
+  # build, no k3s.sh changes: script-side and storage-knob fixes are exhausted
+  # (A3-A6). If this goes full-green, the nesting hypothesis is confirmed and
+  # the fix ships with the template alone — no kinoite content change.
   storage-probe:
-    name: k3s.sh hardening probe v6 (copyup)
+    name: emptyDir store probe v7 (plain nuc build)
     runs-on: [arc-kinoite]
     steps:
       - uses: actions/checkout@v4
-      - name: Copyup variant (real nuc build)
+      - name: Store placement fingerprint
         run: |
-          # set +e: a failure is data, not a step crash.
           set +e -u -o pipefail
-          K3S=build_files/profiles/nuc/k3s.sh
-          cat > /tmp/copyup-block.sh <<'CUBEOF'
-          ### ARC/XFS workaround: force the SELinux store's `active` fully
-          # into the writable layer before package scriptlets run. On
-          # XFS-backed overlayfs (the ARC/nuc node), libsemanage's
-          # rename(active -> previous) fails EXDEV mid-build; the non-atomic
-          # copy fallback then leaves stale sandbox dirs that make the next
-          # semodule -i fail with ENOTEMPTY. An mv round trip through /var/tmp
-          # (same filesystem; unlike /tmp, not a tmpfs in this RUN) re-creates
-          # `active` in the upper layer as an intra-layer rename source. mv,
-          # not cp -a: SELinux xattrs stay untouched. Evidence: homelab
-          # openspec add-kinoite-build-runners, spike runs
-          # 49032867154/49035553794/49036085857/49036723526.
-          mv /etc/selinux/targeted/active /var/tmp/.sel-active-normalize
-          mv /var/tmp/.sel-active-normalize /etc/selinux/targeted/active
-          rm -rf /etc/selinux/targeted/tmp /etc/selinux/targeted/previous
-          CUBEOF
-          awk -v blk=/tmp/copyup-block.sh '
-            index($0, "install_pkgs k3s-selinux") && !done {
-              while ((getline l < blk) > 0) print l
-              print ""
-              done = 1
-            }
-            { print }
-          ' "$K3S" > "$K3S.new" && mv "$K3S.new" "$K3S" || echo "::notice::awk insertion FAILED"
-          grep -n "sel-active-normalize" "$K3S" | head -3 | while IFS= read -r l; do echo "::notice::inserted: $l"; done
-          echo "::notice::variant copyup starting"
-          buildah bud --tls-verify=true --format docker --build-arg IMAGE_NAME=kinoite-nuc -t localhost/kinoite-nuc:harden-copyup -f Containerfile.nuc . > /tmp/harden-copyup.log 2>&1
+          {
+            echo "user: $(id -un)"
+            df -T /home/runner/.local/share/containers 2>&1 | tail -1
+            mount 2>/dev/null | grep -E "containers" | head -3
+          } | while IFS= read -r l; do echo "::notice::fingerprint| $l"; done
+      - name: Plain nuc build
+        run: |
+          set +e -u -o pipefail
+          echo "::notice::v7 plain nuc build starting"
+          buildah bud --tls-verify=true --format docker --build-arg IMAGE_NAME=kinoite-nuc -t localhost/kinoite-nuc:emptydir-test -f Containerfile.nuc . > /tmp/v7-build.log 2>&1
           rc=$?
-          se=$(grep -c "semodule:  Failed" /tmp/harden-copyup.log 2>/dev/null); se=${se:-0}
-          ex=$(grep -c "Invalid cross-device link" /tmp/harden-copyup.log 2>/dev/null); ex=${ex:-0}
-          echo "::notice::variant copyup rc=$rc semodule_failed=$se exdev=$ex"
-          grep -E "semodule|Directory not empty|Invalid cross-device|Checks passed|Error:" /tmp/harden-copyup.log 2>/dev/null | tail -6 | while IFS= read -r l; do echo "::notice::copyup| ${l:0:150}"; done
-          echo "::notice::copyup probe complete"
+          se=$(grep -c "semodule:  Failed" /tmp/v7-build.log 2>/dev/null); se=${se:-0}
+          ex=$(grep -c "Invalid cross-device link" /tmp/v7-build.log 2>/dev/null); ex=${ex:-0}
+          chk=$(grep -c "Checks passed" /tmp/v7-build.log 2>/dev/null); chk=${chk:-0}
+          echo "::notice::v7 rc=$rc semodule_failed=$se exdev=$ex checks_passed_lines=$chk"
+          grep -E "semodule|Directory not empty|Invalid cross-device|Checks passed|Error:" /tmp/v7-build.log 2>/dev/null | tail -6 | while IFS= read -r l; do echo "::notice::v7| ${l:0:150}"; done
+          echo "::notice::v7 probe complete"
 
   spike-build:
     name: Spike ${{ matrix.image }}
