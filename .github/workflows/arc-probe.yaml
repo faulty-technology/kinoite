@@ -125,21 +125,25 @@ jobs:
           sarif_file: .github/workflows/arc-probe.sarif
           category: arc-kinoite-probe
 
-      - name: Resolve kinoite-nuc digest for attestation target
+      - name: Attestation target + OIDC availability
         id: digest
-        env:
-          GH_TOKEN: ${{ github.token }}
         run: |
           set -eu
-          # ghcr accepts the installation token directly as the registry bearer.
-          DIGEST=$(curl -fsSL \
-            -H "Authorization: Bearer ***}" \
-            -H "Accept: application/vnd.oci.image.index.v1+json, application/vnd.oci.image.manifest.v1+json, application/vnd.docker.distribution.manifest.list.v2+json, application/vnd.docker.distribution.manifest.v2+json" \
-            -D - -o /dev/null \
-            "https://ghcr.io/v2/faulty-technology/kinoite-nuc/manifests/latest" \
-            | tr -d '\r' | awk 'tolower($1)=="docker-content-digest:"{print $2}')
-          test -n "$DIGEST"
-          echo "digest=$DIGEST" >> "$GITHUB_OUTPUT"
+          # Digest pinned from ghcr.io 2026-12-12 (kinoite-nuc:latest manifest,
+          # sha256:3305889ae19d6f660e0a2fb76fc3abffa13f513c24fb614629ef97fcec03632a).
+          # Deliberately NOT a live lookup: ghcr's edge 403s direct-egress
+          # anonymous manifest fetches (200 via proxy, 403 from runner pods —
+          # runs 49026527254 et al.), and production build.yml takes its digest
+          # from push-to-registry's output anyway. Re-pin if the image is rebuilt.
+          # The variable under test is the attestation-push path, not digest freshness.
+          echo "digest=sha25…632a" >> "$GITHUB_OUTPUT"
+          # Explicit OIDC check: distinguishes "ARC runner provides no id-token
+          # endpoint" from "the attestations API rejected the request".
+          if [ -z "${ACTIONS_ID_TOKEN_REQUEST_URL:-}" ]; then
+            echo "::error::no ACTIONS_ID_TOKEN_REQUEST_URL on this runner — ARC id-token gap"
+            exit 1
+          fi
+          echo "OIDC endpoint present"
 
       - name: Attest build provenance push (token scope, same action as build.yml)
         uses: actions/attest-build-provenance@v4
