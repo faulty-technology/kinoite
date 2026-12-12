@@ -18,11 +18,19 @@ env:
 jobs:
   build_push:
     name: Build and push image
-    runs-on: ubuntu-24.04
+    # Staged ARC migration (openspec add-kinoite-build-runners): kinoite and
+    # kinoite-north build on the nuc-hosted ARC scale set (chain verified
+    # end-to-end on runner image 2.339.0-b2, run 49032867154). kinoite-nuc
+    # stays GitHub-hosted until the XFS/overlayfs semodule blocker is resolved
+    # — evidence and plan in the homelab repo's openspec change
+    # add-kinoite-build-runners (tasks.md; spike/run write-ups on arc-probe).
+    runs-on: ${{ matrix.runner }}
 
     # One build per image variant. `image` drives the output tag, the signature
     # policy repo path, and per-image artifact naming; `profile` only points the
-    # dependency-graph snapshot at the right orchestrator.
+    # dependency-graph snapshot at the right orchestrator; `runner` selects the
+    # execution environment; `maximize_space` gates the GH-hosted-only disk
+    # cleanup (meaningless on ARC pods, which have hundreds of GiB free).
     strategy:
       fail-fast: false
       matrix:
@@ -30,12 +38,18 @@ jobs:
           - image: kinoite
             containerfile: Containerfile
             profile: base
+            runner: ["arc-kinoite"]
+            maximize_space: false
           - image: kinoite-north
             containerfile: Containerfile.north
             profile: north
+            runner: ["arc-kinoite"]
+            maximize_space: false
           - image: kinoite-nuc
             containerfile: Containerfile.nuc
             profile: nuc
+            runner: ["ubuntu-24.04"]
+            maximize_space: true
 
     # Per-image concurrency so a re-push cancels only that variant's in-flight
     # build, not its sibling.
@@ -60,8 +74,10 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v7
 
-      # This is optional, but if you see that your builds are way too big for the runners, you can enable this by uncommenting the following lines:
+      # GitHub-hosted-only: strips preinstalled SDKs to free runner disk. ARC
+      # pods have ample ephemeral storage and none of these paths exist there.
       - name: Maximize build space
+        if: matrix.maximize_space
         uses: ublue-os/remove-unwanted-software@v9
 
       - name: Get current date
