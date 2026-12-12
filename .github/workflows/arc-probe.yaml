@@ -19,6 +19,12 @@
 name: ARC arc-kinoite probe
 
 on:
+  # The probe lives on the arc-probe branch (not main) — workflow_dispatch
+  # only resolves against the default branch, so a branch-scoped push trigger
+  # is how the run gets fired until this file lands on main. Each push to
+  # arc-probe runs one probe.
+  push:
+    branches: [arc-probe]
   workflow_dispatch:
 
 permissions:
@@ -73,6 +79,7 @@ jobs:
       - name: Dependency-graph snapshot POST (token scope)
         env:
           GH_TOKEN: ${{ github.token }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
         run: |
           set -eu
           python3 - <<'EOF'
@@ -80,7 +87,7 @@ jobs:
           snapshot = {
               "version": 0,
               "sha": os.environ["GITHUB_SHA"],
-              "ref": f"refs/heads/{os.environ['GITHUB_REF_NAME']}",
+              "ref": f"refs/heads/{os.environ['DEFAULT_BRANCH']}",
               "scanned": "2026-01-01T00:00:00Z",
               "job": {"correlator": "arc-probe", "id": os.environ["GITHUB_RUN_ID"]},
               "detector": {"name": "arc-kinoite-probe", "version": "0.0.0",
