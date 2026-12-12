@@ -64,3 +64,5 @@
 - [2026-11-19-radiance-210-flash-iqr-code](2026-11-19-radiance-210-flash-iqr-code.md)
 - [2026-12-04-radiance-250-qwen4-trial](2026-12-04-radiance-250-qwen4-trial.md)
 - [2026-12-06-radiance-260-qwen4](2026-12-06-radiance-260-qwen4.md)
+- [2026-12-12-arc-kinoite-probe](2026-12-12-arc-kinoite-probe.md)
+- [2026-12-12-arc-nuc-semodule-overlayfs](2026-12-12-arc-nuc-semodule-overlayfs.md)

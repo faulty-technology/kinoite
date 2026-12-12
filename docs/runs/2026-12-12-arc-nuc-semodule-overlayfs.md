@@ -1,0 +1,98 @@
+# 2026-12-12 — ARC nuc build: libsemanage EXDEV on overlayfs (mechanism, evidence, fix)
+
+Harness: `arc-kinoite` scale set (nuc-hosted ARC), runner image
+`ghcr.io/faulty-technology/arc-build-runner:2.339.0-b2`, spike workflow
+`.github/workflows/arc-spike.yaml` on branch `arc-probe`. Companion to
+`2026-12-12-arc-kinoite-probe.md` (registration/attestation proof).
+
+## Failure
+
+`kinoite-nuc` builds fail deterministically (~100 s in) on ARC pods while the
+same Containerfile builds green on GitHub-hosted. Failing chain (from the
+diagnostic re-run capture, run 49032867154):
+
+1. `k3s-selinux` %post scriptlet: libsemanage
+   `rename(/etc/selinux/targeted/active → previous)` fails with
+   **EXDEV ("Invalid cross-device link")** → falls back to non-atomic
+   `semanage_copy_dir_flags()`.
+2. The fallback leaves the sandbox inconsistent (under nested overlay).
+3. Explicit `semodule -i k3s_device_plugin.cil`
+   (`build_files/profiles/nuc/k3s.sh`): `rename(tmp → active)` hits
+   **ENOTEMPTY** → `semodule: Failed!` → build exit 1.
+
+kinoite/kinoite-north never run `k3s.sh`, hence nuc-only.
+
+## Mechanism (known upstream class)
+
+Overlayfs does not support renaming a directory whose source and destination
+resolve across layers. libsemanage's copy fallback exists for exactly this
+(upstream: SELinuxProject/selinux#343, RHBZ 2068085, spinics selinux
+msg39392). Under **nested overlay** (buildah's overlay inside the pod's
+containerd-overlayfs rootfs) the fallback produces a corrupted store state;
+on a regular filesystem it produces a consistent one. Cross-reference:
+tuna-os/tunaOS#1725 documents the identical chain for NVIDIA overlay builds
+and ships a bats-tested copy-up fix (commit 507f510e + refinement 8686a192).
+
+## Evidence matrix (spike runs)
+
+| Run | Test | Result |
+|---|---|---|
+| 49030597087 / 49032867154 | full 3-image spike on b2 | kinoite+north SUCCESS end-to-end; nuc fails at semodule (2×) |
+| 49034862896 | A1 synthesized mini-probe | invalid (bare CIL lacks package types; fresh state doesn't reproduce) |
+| 49034995466 | A2 real build per storage variant | died on inherited `-e` (fixed); fingerprint: **default = rootless kernel overlay**, no fuse helper |
+| 49035553794 | A3 default vs forced-fuse | identical failure (`exdev=2 semodule_failed=2` both); fuse-engagement label unverified |
+| 49036085857 | A4 rootful (`sudo buildah`, passwordless sudo in image) | identical failure → userns/fuse exonerated |
+| 49036723526 | A5 mkdirprev + A6 copyup (mv round trip) | both dead: EXDEV hits the *source* `active` regardless; redirect/copy-up state survives the round trip |
+| 49037362112 | **A7 emptyDir-backed store, plain nuc build** | **rc=0, `Checks passed: 14`, `semodule_failed=0`** (EXDEV warning still fires once — inherent — but the fallback state is consistent, so `semodule -i` succeeds) |
+
+Fingerprint (A7): store on `/dev/nvme0n1p3 ... type xfs` (emptyDir, raw XFS),
+not overlay. A5/A6 also killed: storage-driver knobs (A3/A4), vfs (subuid
+gid-998 gap: image layers carry gid 998, outside `100000-65536`), rootful
+(A4).
+
+## Fix (shipped, in-scope)
+
+Homelab `clusters/nuc/infrastructure/arc/helmrelease-arc-kinoite.yaml`
+(HelmRelease v3): emptyDir `containers-storage` (sizeLimit 25Gi) mounted at
+`/home/runner/.local/share/containers` + pod `fsGroup: 1001`. Layers move off
+the nested overlay onto the node's raw XFS. Single-commit revertable.
+
+Alternative not taken: porting tunaOS's copy-up block into `k3s.sh` (theirs
+copies the whole `targeted/` dir with `cp -a`, clears `tmp`/`previous` first,
+then `semodule`; tested against real overlayfs). That is a kinoite-repo change
+— pending user decision. emptyDir and copy-up are not mutually exclusive.
+
+## Sizing data (openspec task 3.1)
+
+- Per-pod storage peaks (run 49032867154, 3-concurrent): kinoite 8.17 GiB,
+  north 11.96 GiB; node `df_used` +~20 GiB total, ≥355 GiB free throughout.
+- Memory: live `kubectl top` during flip run 49036497239: 2.1 / 1.8 GiB per
+  ARC pod vs the 6Gi limit; node MemAvailable floor 52.6 GiB; zero
+  OOM/evictions across every spike/probe/flip run.
+- CPU: pods observed at 0.5–1.0 cores vs the 8-core limit.
+- Verdict: 60Gi ephemeral / 6Gi memory / 8 CPU bounds hold with headroom;
+  emptyDir sizeLimit 25Gi caps the store (peak measured 11.96 GiB).
+
+## Flip status
+
+`build.yml` (kinoite main, commit c44909d): kinoite + kinoite-north on
+`arc-kinoite`, nuc on `ubuntu-24.04` (staged). Production run 49036497239:
+all legs + cleanup SUCCESS — first production images built on the nuc.
+nuc flip pending decision (emptyDir fix proven at build-leg level by A7;
+push/sign/attest legs runner-agnostic, proven on kinoite/north).
+
+## Cleanup debt (user action)
+
+- `ghcr.io/faulty-technology/kinoite-nuc`: versions `1754620227`
+  (`arc-probe-smoke`) and `1754616629` (untagged orphan) — probe push smokes.
+- `kinoite` / `kinoite-north` packages: `arc-spike-<run_id>` (+ `.sig`) tags
+  from spike runs 49030597087 / 49032867154 (the nightly cleanup job keeps 30
+  versions; these age out or can be deleted manually).
+
+## Process note
+
+The upstream-class search happened late (after five probe runs; user prompt).
+One search at the second identical failure would have surfaced the mechanism,
+the tested copy-up alternative, and the redirect_dir nuance earlier. Tripwire
+gap noted: "same failing behaviour" tripwires read as coding-loop-shaped;
+CI/infra failure signatures warrant the same treatment.
