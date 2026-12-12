@@ -39,28 +39,77 @@ env:
   IMAGE_REGISTRY: ghcr.io/${{ github.repository_owner }}
 
 jobs:
-  # Run A4: storage-config knob exonerated (default kernel-overlay AND forced
-  # fuse both reproduce the EXDEV->ENOTEMPTY chain identically — run A3).
-  # Next evidence-gated step: rootful buildah (passwordless sudo confirmed in
-  # the image). If this passes, the shipping fix is runAsUser: 0 on the ARS
-  # template (the fallback the HelmRelease design already anticipated).
+  # Run A5: k3s.sh hardening probe (user-approved path: flip shipped in
+  # kinoite main c44909d, now proving the nuc-side fix). Two variants, real
+  # Containerfile.nuc build, production-equivalent storage (default rootless
+  # kernel-overlay — matching the flipped production legs):
+  #   copyup    — mv round trip through /var/tmp forces
+  #               /etc/selinux/targeted/active fully into the writable layer
+  #               before package scriptlets run, so libsemanage's
+  #               rename(active->previous) is a plain intra-layer operation
+  #               (no cross-layer EXDEV on XFS-backed overlayfs). mv, not
+  #               cp -a: SELinux xattrs stay untouched.
+  #   mkdirprev — pre-create an EMPTY `previous` so the scriptlet's rename
+  #               lands on the POSIX-legal empty-dir replacement path.
+  # Verdicts via annotations; first winner stops the job.
   storage-probe:
-    name: Rootful probe v4 (real nuc build as root)
+    name: k3s.sh hardening probe v5
     runs-on: [arc-kinoite]
     steps:
       - uses: actions/checkout@v4
-      - name: Rootful nuc build
+      - name: Hardening variants (real nuc build)
+        env:
+          COPYUP_BLOCK: |
+            ### ARC/XFS workaround: force the SELinux store's `active` fully
+            # into the writable layer before package scriptlets run. On
+            # XFS-backed overlayfs, libsemanage's rename(active -> previous)
+            # can fail EXDEV mid-build; its non-atomic copy fallback then
+            # leaves stale sandbox dirs that make the next semodule -i fail
+            # with ENOTEMPTY. An mv round trip through /var/tmp (same
+            # filesystem; unlike /tmp, not a tmpfs in this RUN) re-creates
+            # `active` in the upper layer as an intra-layer rename source.
+            # mv, not cp -a: SELinux xattrs stay untouched. Evidence: homelab
+            # openspec add-kinoite-build-runners, spike runs
+            # 49032867154/49035553794/49036085857.
+            mv /etc/selinux/targeted/active /var/tmp/.sel-active-normalize
+            mv /var/tmp/.sel-active-normalize /etc/selinux/targeted/active
+            rm -rf /etc/selinux/targeted/tmp /etc/selinux/targeted/previous
+
         run: |
-          # set +e: a failure here is data, not a step crash.
+          # set +e: a variant failure is data, not a step crash.
           set +e -u -o pipefail
-          echo "::notice::rootful probe starting as $(sudo -n id -un)"
-          sudo buildah bud --tls-verify=true --format docker --build-arg IMAGE_NAME=kinoite-nuc -t localhost/kinoite-nuc:probe-root -f Containerfile.nuc . > /tmp/root-build.log 2>&1
-          rc=$?
-          se_status=$(grep -c "semodule:  Failed" /tmp/root-build.log 2>/dev/null); se_status=${se_status:-0}
-          exdev=$(grep -c "Invalid cross-device link" /tmp/root-build.log 2>/dev/null); exdev=${exdev:-0}
-          echo "::notice::variant root rc=$rc semodule_failed=$se_status exdev=$exdev"
-          grep -E "semodule|Directory not empty|Invalid cross-device|Checks passed" /tmp/root-build.log 2>/dev/null | tail -6 | while IFS= read -r l; do echo "::notice::root| ${l:0:150}"; done
-          echo "::notice::rootful probe complete"
+          K3S=build_files/profiles/nuc/k3s.sh
+          apply_copyup() {
+            python3 -c 'import sys, os
+            p = sys.argv[1]
+            b = os.environ["COPYUP_BLOCK"]
+            a = "install_pkgs k3s-selinux"
+            s = open(p).read()
+            assert s.count(a) == 1, "anchor not unique"
+            open(p, "w").write(s.replace(a, b + a))' "$K3S"
+          }
+          apply_mkdirprev() {
+            sed -i '0,/^install_pkgs k3s-selinux$/s//mkdir -p \/etc\/selinux\/targeted\/previous\ninstall_pkgs k3s-selinux/' "$K3S"
+          }
+          build_variant() {
+            name="$1"; apply_fn="$2"
+            git checkout -- "$K3S" 2>/dev/null
+            "$apply_fn" || { echo "::notice::variant $name: apply FAILED"; return 1; }
+            echo "::notice::variant $name starting"
+            buildah bud --tls-verify=true --format docker --build-arg IMAGE_NAME=kinoite-nuc -t "localhost/kinoite-nuc:harden-$name" -f Containerfile.nuc . > "/tmp/harden-$name.log" 2>&1
+            rc=$?
+            se=$(grep -c "semodule:  Failed" "/tmp/harden-$name.log" 2>/dev/null); se=${se:-0}
+            ex=$(grep -c "Invalid cross-device link" "/tmp/harden-$name.log" 2>/dev/null); ex=${ex:-0}
+            echo "::notice::variant $name rc=$rc semodule_failed=$se exdev=$ex"
+            grep -E "semodule|Directory not empty|Invalid cross-device|Checks passed|Error:" "/tmp/harden-$name.log" 2>/dev/null | tail -5 | while IFS= read -r l; do echo "::notice::$name| ${l:0:150}"; done
+            return $rc
+          }
+          if build_variant copyup apply_copyup; then
+            echo "::notice::COPYUP WINS — full build green; stop"
+            exit 0
+          fi
+          build_variant mkdirprev apply_mkdirprev
+          echo "::notice::all variants complete"
 
   spike-build:
     name: Spike ${{ matrix.image }}
