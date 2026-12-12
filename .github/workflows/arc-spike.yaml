@@ -39,34 +39,33 @@ env:
   IMAGE_REGISTRY: ghcr.io/${{ github.repository_owner }}
 
 jobs:
-  # Run A (storage-variant probe): self-contained, nuc-only, no repo access,
-  # no registry writes. The spike matrix job below is gated off so the
-  # validated kinoite/north legs don't rebuild and pile on ghcr versions.
+  # Run A2: synthesized probes were inconclusive (fresh container doesn't
+  # reproduce the mid-build EXDEV state; bare CIL lacks the package types).
+  # Ground truth instead: the REAL Containerfile.nuc build per storage variant.
+  # Failure point is ~2 min in, so failing variants are cheap; a passing
+  # variant proves itself with the full build. Verdicts via annotations
+  # (artifacts unreachable from the workstation).
   storage-probe:
-    name: Storage variant probe (semodule EXDEV)
+    name: Storage variant probe v2 (real nuc build per variant)
     runs-on: [arc-kinoite]
     steps:
-      - name: Fingerprint + variant probe
+      - uses: actions/checkout@v4
+      - name: Fingerprint (annotated)
         run: |
           set -uo pipefail
-          mkdir -p /tmp/probe && cd /tmp/probe
           {
             echo "user: $(id -un) ($(id -u))"
             echo "kernel: $(uname -r)"
             ls -l /dev/fuse 2>&1
             buildah info 2>/dev/null | grep -iE 'driver|rootless|mountProgram|fuse' | head -8
-          } > fingerprint.txt
-          cat fingerprint.txt
-          cat > Containerfile.probe <<'EOF'
-          FROM quay.io/fedora/fedora-bootc:44
-          RUN set -x; \
-              ls -la /etc/selinux/targeted/ | head -4; \
-              mv /etc/selinux/targeted/active /etc/selinux/targeted/previous; echo "MV-EXIT=$?"; \
-              printf '(allow container_device_plugin_t container_runtime_t (unix_stream_socket (connectto)))\n' > /tmp/t.cil; \
-              semodule -i /tmp/t.cil; echo "SEMODULE-EXIT=$?"; \
-              echo PROBE-RUN-DONE
-          EOF
-          probe_variant() {
+          } > /tmp/fingerprint.txt
+          while IFS= read -r l; do echo "::notice::$l"; done < /tmp/fingerprint.txt
+      - name: Variant builds (real Containerfile.nuc)
+        run: |
+          set -uo pipefail
+          # Warm the default store's base so the default variant doesn't pull.
+          buildah pull quay.io/fedora/fedora-bootc:44 >/dev/null 2>&1 || true
+          run_variant() {
             name="$1"; prog="$2"
             dir="/tmp/probe/$name"
             mkdir -p "$dir/root" "$dir/run" "$dir/cfg/containers"
@@ -74,36 +73,26 @@ jobs:
               KERNEL) printf '[storage]\ndriver = "overlay"\n' > "$dir/cfg/containers/storage.conf";;
               FUSE) printf '[storage]\ndriver = "overlay"\n\n[storage.options.overlay]\nmount_program = "/usr/bin/fuse-overlayfs"\n' > "$dir/cfg/containers/storage.conf";;
             esac
+            echo "::notice::variant $name starting"
             if [ "$prog" = "DEFAULT" ]; then
-              buildah bud -f Containerfile.probe -t "localhost/probe:$name" . > "build-$name.log" 2>&1 || true
+              buildah bud --tls-verify=true --format docker --build-arg IMAGE_NAME=kinoite-nuc -t "localhost/kinoite-nuc:probe-$name" -f Containerfile.nuc . > "$dir/build.log" 2>&1
+              rc=$?
             else
-              XDG_CONFIG_HOME="$dir/cfg" buildah --root "$dir/root" --runroot "$dir/run" \
-                bud -f Containerfile.probe -t "localhost/probe:$name" . > "build-$name.log" 2>&1 || true
+              XDG_CONFIG_HOME="$dir/cfg" buildah --root "$dir/root" --runroot "$dir/run" bud --tls-verify=true --format docker --build-arg IMAGE_NAME=kinoite-nuc -t "localhost/kinoite-nuc:probe-$name" -f Containerfile.nuc . > "$dir/build.log" 2>&1
+              rc=$?
             fi
-            echo "--- variant $name:"
-            grep -E "MV-EXIT|SEMODULE-EXIT|PROBE-RUN-DONE|level=error|^Error" "build-$name.log" | tail -5
+            se_status=$(grep -c "semodule:  Failed" "$dir/build.log" 2>/dev/null); se_status=${se_status:-0}
+            exdev=$(grep -c "Invalid cross-device link" "$dir/build.log" 2>/dev/null); exdev=${exdev:-0}
+            echo "::notice::variant $name rc=$rc semodule_failed=$se_status exdev=$exdev"
+            grep -E "semodule|Directory not empty|Invalid cross-device" "$dir/build.log" 2>/dev/null | tail -4 | while IFS= read -r l; do echo "::notice::$name| ${l:0:150}"; done
           }
-          probe_variant default DEFAULT
-          probe_variant koverlay KERNEL
-          probe_variant fforce FUSE
-          {
-            echo "=== verdicts ==="
-            for v in default koverlay fforce; do
-              mv_exit=$(grep -o "MV-EXIT=[0-9]*" "build-$v.log" 2>/dev/null | tail -1)
-              sm_exit=$(grep -o "SEMODULE-EXIT=[0-9]*" "build-$v.log" 2>/dev/null | tail -1)
-              echo "$v: $mv_exit $sm_exit"
-              echo "::notice::probe $v: $mv_exit $sm_exit"
-            done
-          } | tee verdicts.txt
-      - name: Upload probe results
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: storage-probe
-          path: |
-            /tmp/probe/fingerprint.txt
-            /tmp/probe/verdicts.txt
-            /tmp/probe/build-*.log
+          # Baseline first (fast-fails at ~2 min), then the two forced variants
+          # concurrently — isolated stores don't collide, node has headroom.
+          run_variant default DEFAULT
+          run_variant koverlay KERNEL &
+          run_variant fforce FUSE &
+          wait
+          echo "::notice::all variants complete"
 
   spike-build:
     name: Spike ${{ matrix.image }}
@@ -389,6 +378,10 @@ jobs:
           out = "\n".join(lines)
           open('/tmp/spike/summary.txt', 'w').write(out + "\n")
           print(out)
+          # Artifacts are unreachable from the workstation (Azure egress
+          # Forbidden) — annotations are the durable read channel for sizing.
+          for ln in lines:
+              print("::notice::" + ln)
           # Memory leg: make an unreadable cgroup LOUD (run 49030597087 printed
           # silent n/a columns — a measurement failure, not a zero).
           if not mc:
