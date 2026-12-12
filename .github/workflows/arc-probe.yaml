@@ -39,7 +39,7 @@ jobs:
     name: Probe arc-kinoite capabilities
     runs-on: [arc-kinoite]
     steps:
-      - name: Checkout (Contents: read under installation token)
+      - name: Checkout (Contents read under installation token)
         uses: actions/checkout@v7
 
       - name: Toolchain present
