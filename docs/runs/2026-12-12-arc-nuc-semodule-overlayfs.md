@@ -81,9 +81,27 @@ Full migration landed 2026-12-12 (kinoite main): all three images build on
 `arc-kinoite`. The staged step (kinoite + north, commit `c44909d`) was
 production-verified by run 49036497239 — all legs + cleanup SUCCESS, first
 production images built on the nuc (dep-graph/SARIF/cosign/attest green
-on-pod). The nuc flip commit followed immediately: first all-ARC production
-run `49041044950` (in flight at time of writing; build leg already proven by
-probe 49037362112). `Maximize build space` is gated off for all three legs
+on-pod).
+
+First all-ARC production run `49041044950` (attempt 1): **kinoite-nuc
+SUCCESS** — the emptyDir fix works in production for the image it was made
+for. But **kinoite and kinoite-north FAILED** at Build Image with
+`'overlay' is not supported over overlayfs, a mount_program is required:
+backing file system is unsupported for this graph driver` — buildah
+evaluated an overlayfs-backed store root in those two pods, even though the
+emptyDir (raw XFS, v7 fingerprint) was in the template that nuc's pod
+demonstrably used in the same run. Mechanism unresolved: per-pod mount
+variance vs action-specific store-path resolution are both open — note the
+previous run passed the same action on an overlay-backed pod rootfs with no
+mount_program, which complicates both explanations. Attempt 2 (rerun of the
+failed legs) in flight at time of writing. If attempt 2 fails identically:
+next evidence is an in-job fingerprint from the failing pod shape (mount/df
+of the store path, `buildah info` GraphDriverName/Root, HOME/XDG env) before
+any further change; fallback is reverting the emptyDir and porting the
+tunaOS copy-up fix into `k3s.sh` (kinoite-repo change, pending user
+decision).
+
+`Maximize build space` is gated off for all three legs
 (`maximize_space: false`).
 
 ## Cleanup debt (user action)
