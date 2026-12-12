@@ -147,7 +147,6 @@ jobs:
 
       - name: Attest build provenance push (token scope, same action as build.yml)
         id: attest
-        continue-on-error: true
         uses: actions/attest-build-provenance@v4
         with:
           subject-name: ghcr.io/faulty-technology/kinoite-nuc
