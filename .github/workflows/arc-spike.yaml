@@ -42,6 +42,11 @@ jobs:
   spike-build:
     name: Spike ${{ matrix.image }}
     runs-on: [arc-kinoite]
+    # TEMPORARY gate for the storage-variant probe run (Run A): only nuc needs
+    # it — kinoite/north validated green on b2 in run 49032867154, and
+    # rebuilding them would add ghcr versions and burn runner slots for nothing.
+    # Remove this line for the full b3 verification run (Run B).
+    if: matrix.image == 'kinoite-nuc'
     strategy:
       fail-fast: false
       matrix:
@@ -95,6 +100,15 @@ jobs:
             exit 1
           fi
           echo "envsubst: $(command -v envsubst) — b2 fingerprint OK"
+          # Record the execution context the nuc semodule failure hinges on:
+          # job user and the storage driver buildah actually picked in this pod.
+          mkdir -p /tmp/spike
+          {
+            echo "user: $(id -un) ($(id -u))"
+            echo "buildah: $(buildah --version 2>/dev/null | head -1)"
+            buildah info 2>/dev/null | grep -iE "driverName|rootless|fuse" | head -5
+          } > /tmp/spike/fingerprint.txt
+          cat /tmp/spike/fingerprint.txt
 
       - name: Checkout
         uses: actions/checkout@v7
@@ -138,6 +152,64 @@ jobs:
           done
           echo "::error::base image pull failed after 3 attempts — quay.io egress from arc-kinoite pods is broken"
           exit 1
+
+      - name: Storage variant probe (nuc semodule EXDEV)
+        if: matrix.image == 'kinoite-nuc'
+        run: |
+          set -uo pipefail
+          mkdir -p /tmp/probe && cd /tmp/probe
+          # 1. Environment fingerprint: what this pod actually is.
+          {
+            echo "user: $(id -un) ($(id -u))"
+            echo "kernel: $(uname -r)"
+            ls -l /dev/fuse 2>&1
+            buildah info 2>/dev/null | grep -iE 'driver|rootless|mountProgram|fuse' | head -8
+          } > fingerprint.txt
+          cat fingerprint.txt
+          # 2. Probe Containerfile: the exact libsemanage rename (active lives
+          #    in the base image's lower layer) plus the semodule -i that fails
+          #    in the real build. Both exit codes are echoed, never fatal.
+          cat > Containerfile.probe <<'EOF'
+          FROM quay.io/fedora/fedora-bootc:44
+          RUN set -x; \
+              ls -la /etc/selinux/targeted/ | head -4; \
+              mv /etc/selinux/targeted/active /etc/selinux/targeted/previous; echo "MV-EXIT=$?"; \
+              printf '(allow container_device_plugin_t container_runtime_t (unix_stream_socket (connectto)))\n' > /tmp/t.cil; \
+              semodule -i /tmp/t.cil; echo "SEMODULE-EXIT=$?"; \
+              echo PROBE-RUN-DONE
+          EOF
+          # 3. Variants: image default, forced kernel-overlay (no mount helper),
+          #    forced fuse-overlayfs. Isolated root/runroot + XDG_CONFIG_HOME so
+          #    each variant's driver choice is explicit and stores don't collide.
+          probe_variant() {
+            name="$1"; prog="$2"
+            dir="/tmp/probe/$name"
+            mkdir -p "$dir/root" "$dir/run" "$dir/cfg/containers"
+            case "$prog" in
+              KERNEL) printf '[storage]\ndriver = "overlay"\n' > "$dir/cfg/containers/storage.conf";;
+              FUSE) printf '[storage]\ndriver = "overlay"\n\n[storage.options.overlay]\nmount_program = "/usr/bin/fuse-overlayfs"\n' > "$dir/cfg/containers/storage.conf";;
+            esac
+            if [ "$prog" = "DEFAULT" ]; then
+              buildah bud -f Containerfile.probe -t "localhost/probe:$name" . > "build-$name.log" 2>&1 || true
+            else
+              XDG_CONFIG_HOME="$dir/cfg" buildah --root "$dir/root" --runroot "$dir/run" \
+                bud -f Containerfile.probe -t "localhost/probe:$name" . > "build-$name.log" 2>&1 || true
+            fi
+            echo "--- variant $name:"
+            grep -E "MV-EXIT|SEMODULE-EXIT|PROBE-RUN-DONE|level=error|^Error" "build-$name.log" | tail -5
+          }
+          probe_variant default DEFAULT
+          probe_variant koverlay KERNEL
+          probe_variant fforce FUSE
+          {
+            echo "=== verdicts ==="
+            for v in default koverlay fforce; do
+              mv_exit=$(grep -o "MV-EXIT=[0-9]*" "build-$v.log" 2>/dev/null | tail -1)
+              sm_exit=$(grep -o "SEMODULE-EXIT=[0-9]*" "build-$v.log" 2>/dev/null | tail -1)
+              echo "$v: $mv_exit $sm_exit"
+              echo "::notice::probe $v: $mv_exit $sm_exit"
+            done
+          } | tee verdicts.txt
 
       - name: Build Image (mirror of build.yml)
         id: build_image
@@ -270,11 +342,14 @@ jobs:
           while IFS= read -r l; do
             [ -n "$l" ] && LABEL_ARGS+=(--label "$l")
           done <<< "${{ steps.metadata.outputs.labels }}"
+          # `|| true`: GitHub runs this as bash -e; a bare nonzero buildah exit
+          # would kill the step (and its trailing byte-count echo) before the
+          # artifact upload — the capture must survive the failure it captures.
           buildah bud --tls-verify=true --format docker \
             "${LABEL_ARGS[@]}" \
             --build-arg IMAGE_NAME=${{ matrix.image }} \
             -t localhost/${{ matrix.image }}:diag-rerun \
-            -f ./${{ matrix.containerfile }} . 2>&1 | tee /tmp/build-diag.log
+            -f ./${{ matrix.containerfile }} . 2>&1 | tee /tmp/build-diag.log || true
           echo "diag re-run captured $(wc -c < /tmp/build-diag.log) bytes"
 
       - name: Stop sampler + summarize
@@ -337,5 +412,9 @@ jobs:
           path: |
             /tmp/spike/resources.csv
             /tmp/spike/summary.txt
+            /tmp/spike/fingerprint.txt
             /tmp/build-diag.log
+            /tmp/probe/fingerprint.txt
+            /tmp/probe/verdicts.txt
+            /tmp/probe/build-*.log
           if-no-files-found: warn
