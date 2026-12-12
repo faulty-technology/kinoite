@@ -39,60 +39,28 @@ env:
   IMAGE_REGISTRY: ghcr.io/${{ github.repository_owner }}
 
 jobs:
-  # Run A2: synthesized probes were inconclusive (fresh container doesn't
-  # reproduce the mid-build EXDEV state; bare CIL lacks the package types).
-  # Ground truth instead: the REAL Containerfile.nuc build per storage variant.
-  # Failure point is ~2 min in, so failing variants are cheap; a passing
-  # variant proves itself with the full build. Verdicts via annotations
-  # (artifacts unreachable from the workstation).
+  # Run A4: storage-config knob exonerated (default kernel-overlay AND forced
+  # fuse both reproduce the EXDEV->ENOTEMPTY chain identically — run A3).
+  # Next evidence-gated step: rootful buildah (passwordless sudo confirmed in
+  # the image). If this passes, the shipping fix is runAsUser: 0 on the ARS
+  # template (the fallback the HelmRelease design already anticipated).
   storage-probe:
-    name: Storage variant probe v2 (real nuc build per variant)
+    name: Rootful probe v4 (real nuc build as root)
     runs-on: [arc-kinoite]
     steps:
       - uses: actions/checkout@v4
-      - name: Fingerprint (annotated)
+      - name: Rootful nuc build
         run: |
-          set -uo pipefail
-          {
-            echo "user: $(id -un) ($(id -u))"
-            echo "kernel: $(uname -r)"
-            ls -l /dev/fuse 2>&1
-            buildah info 2>/dev/null | grep -iE 'driver|rootless|mountProgram|fuse' | head -8
-          } > /tmp/fingerprint.txt
-          while IFS= read -r l; do echo "::notice::$l"; done < /tmp/fingerprint.txt
-      - name: Variant builds (real Containerfile.nuc)
-        run: |
-          # set +e: GitHub runs this as bash -e; the default variant's semodule
-          # failure is EXPECTED and must not kill the step before verdicts.
+          # set +e: a failure here is data, not a step crash.
           set +e -u -o pipefail
-          # Warm the default store's base so the default variant doesn't pull.
-          buildah pull quay.io/fedora/fedora-bootc:44 >/dev/null 2>&1 || true
-          run_variant() {
-            name="$1"; prog="$2"
-            dir="/tmp/probe/$name"
-            mkdir -p "$dir/root" "$dir/run" "$dir/cfg/containers"
-            case "$prog" in
-              KERNEL) printf '[storage]\ndriver = "overlay"\n' > "$dir/cfg/containers/storage.conf";;
-              FUSE) printf '[storage]\ndriver = "overlay"\n\n[storage.options.overlay]\nmount_program = "/usr/bin/fuse-overlayfs"\n' > "$dir/cfg/containers/storage.conf";;
-            esac
-            echo "::notice::variant $name starting"
-            if [ "$prog" = "DEFAULT" ]; then
-              buildah bud --tls-verify=true --format docker --build-arg IMAGE_NAME=kinoite-nuc -t "localhost/kinoite-nuc:probe-$name" -f Containerfile.nuc . > "$dir/build.log" 2>&1
-              rc=$?
-            else
-              XDG_CONFIG_HOME="$dir/cfg" buildah --root "$dir/root" --runroot "$dir/run" bud --tls-verify=true --format docker --build-arg IMAGE_NAME=kinoite-nuc -t "localhost/kinoite-nuc:probe-$name" -f Containerfile.nuc . > "$dir/build.log" 2>&1
-              rc=$?
-            fi
-            se_status=$(grep -c "semodule:  Failed" "$dir/build.log" 2>/dev/null); se_status=${se_status:-0}
-            exdev=$(grep -c "Invalid cross-device link" "$dir/build.log" 2>/dev/null); exdev=${exdev:-0}
-            echo "::notice::variant $name rc=$rc semodule_failed=$se_status exdev=$exdev"
-            grep -E "semodule|Directory not empty|Invalid cross-device" "$dir/build.log" 2>/dev/null | tail -4 | while IFS= read -r l; do echo "::notice::$name| ${l:0:150}"; done
-          }
-          # Baseline first (fast-fails at ~2 min; fingerprint says default IS
-          # kernel-overlay, so koverlay is redundant), then forced-fuse.
-          run_variant default DEFAULT
-          run_variant fforce FUSE
-          echo "::notice::all variants complete"
+          echo "::notice::rootful probe starting as $(sudo -n id -un)"
+          sudo buildah bud --tls-verify=true --format docker --build-arg IMAGE_NAME=kinoite-nuc -t localhost/kinoite-nuc:probe-root -f Containerfile.nuc . > /tmp/root-build.log 2>&1
+          rc=$?
+          se_status=$(grep -c "semodule:  Failed" /tmp/root-build.log 2>/dev/null); se_status=${se_status:-0}
+          exdev=$(grep -c "Invalid cross-device link" /tmp/root-build.log 2>/dev/null); exdev=${exdev:-0}
+          echo "::notice::variant root rc=$rc semodule_failed=$se_status exdev=$exdev"
+          grep -E "semodule|Directory not empty|Invalid cross-device|Checks passed" /tmp/root-build.log 2>/dev/null | tail -6 | while IFS= read -r l; do echo "::notice::root| ${l:0:150}"; done
+          echo "::notice::rootful probe complete"
 
   spike-build:
     name: Spike ${{ matrix.image }}
