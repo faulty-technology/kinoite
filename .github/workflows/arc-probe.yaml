@@ -28,11 +28,13 @@ on:
   workflow_dispatch:
 
 permissions:
-  # Mirrors build.yml: the dependency-graph snapshot POST needs contents-write.
-  # (Under ARC the installation token's scope is capped by the App's
-  # permissions; the declaration matters if GitHub intersects the two.)
+  # Mirrors build.yml: contents-write for the dependency-graph snapshot POST,
+  # packages-write for the attestation-artifact push (a read-scoped token in
+  # the credential file makes @sigstore/oci fail with an opaque upload error).
+  # Under ARC the installation token's scope is capped by the App's
+  # permissions; the declaration matters if GitHub intersects the two.
   contents: write
-  packages: read
+  packages: write
   security-events: write
   id-token: write
   attestations: write
