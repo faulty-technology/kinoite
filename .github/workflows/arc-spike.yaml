@@ -66,8 +66,8 @@ jobs:
             i=0
             while true; do
               TS=$(date +%s)
-              MC=$(cat /sys/fs/cgroup/memory.current 2>/dev/null || echo 0)
-              MM=$(cat /sys/fs/cgroup/memory.max 2>/dev/null || echo 0)
+              MC=$(cat /sys/fs/cgroup/memory.current 2>/dev/null || cat /sys/fs/cgroup/memory/memory.usage_in_bytes 2>/dev/null || echo "")
+              MM=$(cat /sys/fs/cgroup/memory.max 2>/dev/null || cat /sys/fs/cgroup/memory/memory.limit_in_bytes 2>/dev/null || echo "")
               MA=$(( $(grep MemAvailable /proc/meminfo | tr -dc "0-9") * 1024 ))
               DFU=$(df -B1 --output=used / 2>/dev/null | tail -1 | tr -d " ")
               DFA=$(df -B1 --output=avail / 2>/dev/null | tail -1 | tr -d " ")
@@ -82,6 +82,19 @@ jobs:
             done' >/dev/null 2>&1 &
           echo $! > /tmp/spike/sampler.pid
           echo "sampler started (pid $(cat /tmp/spike/sampler.pid))"
+
+      - name: Runner image fingerprint (b2 gate)
+        run: |
+          set -eu
+          # The cosign fix (envsubst/gettext-base) ships in 2.339.0-b2. A pod
+          # still on b1 would reproduce run 49030597087's exit-127 Install
+          # Cosign failure wearing the costume of a new defect — fail here
+          # instead, loudly and unambiguously.
+          if ! command -v envsubst >/dev/null 2>&1; then
+            echo "::error::runner pod is on b1 (no envsubst) — ARS has not picked up 2.339.0-b2; refusing to measure a doomed run"
+            exit 1
+          fi
+          echo "envsubst: $(command -v envsubst) — b2 fingerprint OK"
 
       - name: Checkout
         uses: actions/checkout@v7
@@ -244,6 +257,26 @@ jobs:
           subject-digest: ${{ steps.push.outputs.digest }}
           push-to-registry: true
 
+      - name: Capture build output (diagnostic re-run)
+        if: failure() && steps.build_image.outcome == 'failure'
+        run: |
+          set -uo pipefail
+          # The action's failure annotation is truncated at GitHub's 4KB cap
+          # (run 49030597087: nuc died somewhere past the cut, unattributable)
+          # and step logs are Forbidden for this token — so re-run the failed
+          # build with raw buildah mirroring buildah-build@v3's invocation and
+          # tee the FULL output into the artifact below. Failure-only step.
+          LABEL_ARGS=()
+          while IFS= read -r l; do
+            [ -n "$l" ] && LABEL_ARGS+=(--label "$l")
+          done <<< "${{ steps.metadata.outputs.labels }}"
+          buildah bud --tls-verify=true --format docker \
+            "${LABEL_ARGS[@]}" \
+            --build-arg IMAGE_NAME=${{ matrix.image }} \
+            -t localhost/${{ matrix.image }}:diag-rerun \
+            -f ./${{ matrix.containerfile }} . 2>&1 | tee /tmp/build-diag.log
+          echo "diag re-run captured $(wc -c < /tmp/build-diag.log) bytes"
+
       - name: Stop sampler + summarize
         if: always()
         run: |
@@ -274,6 +307,21 @@ jobs:
           out = "\n".join(lines)
           open('/tmp/spike/summary.txt', 'w').write(out + "\n")
           print(out)
+          # Memory leg: make an unreadable cgroup LOUD (run 49030597087 printed
+          # silent n/a columns — a measurement failure, not a zero).
+          if not mc:
+              import os
+              print("::warning::cgroup memory unreadable in pod — memory leg UNMEASURED")
+              try:
+                  print("cgroup dir sample:", sorted(os.listdir('/sys/fs/cgroup'))[:12])
+              except Exception as e:
+                  print("cgroup dir listing failed:", e)
+              for p in ('/sys/fs/cgroup/memory.current', '/sys/fs/cgroup/memory.max',
+                        '/sys/fs/cgroup/memory/memory.usage_in_bytes'):
+                  try:
+                      print(p, '->', open(p).read().strip()[:40])
+                  except Exception as e:
+                      print(p, '-> UNREADABLE:', type(e).__name__)
           mem_cap = max(mm) if mm and max(mm) < 2**60 else 0
           if mc and mem_cap and max(mc) > 0.9 * mem_cap:
               print("::warning::memory peak exceeded 90% of the cgroup limit")
@@ -289,4 +337,5 @@ jobs:
           path: |
             /tmp/spike/resources.csv
             /tmp/spike/summary.txt
+            /tmp/build-diag.log
           if-no-files-found: warn
