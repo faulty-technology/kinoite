@@ -170,7 +170,8 @@ jobs:
           # after the investigation.
           printf 'FROM scratch\n' > /tmp/smoke.Containerfile
           buildah bud -t probe-smoke -f /tmp/smoke.Containerfile /tmp >/dev/null
-          if ! buildah push probe-smoke \
+          if ! REGISTRY_AUTH_FILE="$HOME/.docker/config.json" \
+               buildah push probe-smoke \
                docker://ghcr.io/faulty-technology/kinoite-nuc:arc-probe-smoke \
                > /tmp/smoke-push.log 2>&1; then
             echo "::error::workflow-token push smoke failed: $(tail -1 /tmp/smoke-push.log)"
@@ -210,3 +211,27 @@ jobs:
               print('oidc token is not a JWT (len %d)' % len(tok))
           EOF
           fi
+
+      - name: Clean up smoke tag (best effort)
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -u
+          # Best-effort removal of the smoke tag's version. Version deletion
+          # may require admin:delete_package, which a workflow token cannot
+          # declare — a warning here is expected; remove manually if so.
+          for scope in orgs users; do
+            VID=$(gh api "/$scope/faulty-technology/packages/container/kinoite-nuc/versions" \
+                  --paginate --jq '.[] | select(((.metadata.container.tag?) // "") == "arc-probe-smoke") | .id' \
+                  2>/dev/null | head -1) || VID=""
+            if [ -n "$VID" ]; then
+              if gh api -X DELETE "/$scope/faulty-technology/packages/container/kinoite-nuc/versions/$VID" 2>/dev/null; then
+                echo "smoke version $VID deleted"
+              else
+                echo "::warning::could not delete smoke version $VID (needs admin:delete_package — remove manually)"
+              fi
+              break
+            fi
+          done
+          echo "cleanup step done"
