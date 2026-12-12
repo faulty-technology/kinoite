@@ -104,6 +104,25 @@ jobs:
             org.opencontainers.image.vendor=${{ github.repository_owner }}
             containers.bootc=1
 
+      - name: Pre-pull base image (quay egress unproven from these pods)
+        run: |
+          set -eu
+          # The first spike run died mid-blob-copy pulling the bootc base from
+          # quay.io (node had 728G free — network, not capacity). Isolate the
+          # flaky leg into a named, retried step so Build Image timing stays
+          # clean and the quay question gets a definitive per-attempt answer.
+          BASE=quay.io/fedora/fedora-bootc:44
+          for i in 1 2 3; do
+            if buildah pull "$BASE"; then
+              echo "base pulled (attempt $i)"
+              exit 0
+            fi
+            echo "::warning::base pull attempt $i failed — retrying"
+            sleep 10
+          done
+          echo "::error::base image pull failed after 3 attempts — quay.io egress from arc-kinoite pods is broken"
+          exit 1
+
       - name: Build Image (mirror of build.yml)
         id: build_image
         uses: redhat-actions/buildah-build@v3
@@ -119,8 +138,11 @@ jobs:
 
       - name: Generate additive SBOM (mirror of build.yml)
         run: |
+          # Reference the spike tag explicitly: build.yml's metadata set
+          # includes :latest, this one does not — a :latest reference would
+          # fail here after a successful build and burn the push-leg data.
           buildah unshare bash -c '
-            CONTAINER=$(buildah from localhost/${{ matrix.image }}:latest)
+            CONTAINER=$(buildah from localhost/${{ matrix.image }}:arc-spike-${{ github.run_id }})
             MOUNT=$(buildah mount $CONTAINER)
             cp "$MOUNT/usr/share/kinoite/additive-sbom.tsv" additive-packages.tsv
             buildah unmount $CONTAINER
@@ -170,6 +192,11 @@ jobs:
           "
 
       - name: Scan additive SBOM with Grype (mirror of build.yml)
+        # Spike-only containment: scan-action downloads grype + its vuln DB
+        # from endpoints the pods have not been proven against. A failure
+        # here must not kill the push/cosign/attest legs the spike exists to
+        # measure — the step conclusion still records the answer.
+        continue-on-error: true
         uses: anchore/scan-action@v7
         id: scan
         with:
