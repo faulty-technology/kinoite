@@ -18,12 +18,12 @@ env:
 jobs:
   build_push:
     name: Build and push image
-    # Staged ARC migration (openspec add-kinoite-build-runners): kinoite and
-    # kinoite-north build on the nuc-hosted ARC scale set (chain verified
-    # end-to-end on runner image 2.339.0-b2, run 49032867154). kinoite-nuc
-    # stays GitHub-hosted until the XFS/overlayfs semodule blocker is resolved
-    # — evidence and plan in the homelab repo's openspec change
-    # add-kinoite-build-runners (tasks.md; spike/run write-ups on arc-probe).
+    # Full ARC migration (openspec add-kinoite-build-runners): all three
+    # images build on the nuc-hosted ARC scale set. kinoite/north verified
+    # end-to-end in production (run 49036497239); nuc's semodule EXDEV blocker
+    # (libsemanage cross-layer rename on nested overlayfs) is fixed by the
+    # emptyDir-backed buildah store in the ARS pod template — evidence and
+    # alternatives: docs/runs/2026-12-12-arc-nuc-semodule-overlayfs.md.
     runs-on: ${{ matrix.runner }}
 
     # One build per image variant. `image` drives the output tag, the signature
@@ -48,8 +48,8 @@ jobs:
           - image: kinoite-nuc
             containerfile: Containerfile.nuc
             profile: nuc
-            runner: ["ubuntu-24.04"]
-            maximize_space: true
+            runner: ["arc-kinoite"]
+            maximize_space: false
 
     # Per-image concurrency so a re-push cancels only that variant's in-flight
     # build, not its sibling.
