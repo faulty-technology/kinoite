@@ -8,9 +8,10 @@
 #      covers this repo,
 #   3. the token-scoped build steps work under that token: dependency-graph
 #      snapshot POST (same gh api call as build.yml), SARIF upload (same
-#      upload-sarif action), and attestation push (same
-#      attest-build-provenance action, against the already-published
-#      kinoite-nuc digest — no image push side effects),
+#      upload-sarif action), a workflow-token image push (docker/login-action
+#      + buildah push — same credential shape as build.yml's push leg), and
+#      attestation push (same attest-build-provenance action, against the
+#      already-published kinoite-nuc digest),
 #   4. the runner pod terminates after the job and the scale set returns to
 #      zero (checked cluster-side; recorded in the homelab run doc).
 # Token-scope gaps FAIL LOUDLY here, one named step per capability; fix is an
@@ -151,19 +152,32 @@ jobs:
           fi
           echo "OIDC endpoint present"
 
-      - name: ghcr credential file for attestation push
-        env:
-          GH_ACTOR: ${{ github.actor }}
+      - name: Login to GHCR (workflow token — same action as build.yml)
+        uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Workflow-token push smoke (same credential shape as build.yml)
         run: |
           set -eu
-          # actions/attest pushes the attestation artifact via the docker
-          # credential store; ARC pods ship none (build.yml's login step —
-          # docker/login-action — creates it before the push/attest steps on
-          # GitHub-hosted). Mirror that: write the same ~/.docker/config.json.
-          mkdir -p "$HOME/.docker"
-          AUTH=$(printf '%s:%s' "$GH_ACTOR" "$GITHUB_TOKEN" | base64 -w0)
-          printf '{"auths":{"ghcr.io":{"auth":"%s"}}}\n' "$AUTH" > "$HOME/.docker/config.json"
-          echo "credential file written"
+          # Production's Push To GHCR leg pushes with the workflow token via
+          # the docker credential store. Prove that exact operation from this
+          # pod first, so an attest-only failure can never be mistaken for a
+          # credential/network one. Target is a throwaway tag on the existing
+          # kinoite-nuc package (no package-creation confounder); delete it
+          # after the investigation.
+          printf 'FROM scratch\n' > /tmp/smoke.Containerfile
+          buildah bud -t probe-smoke -f /tmp/smoke.Containerfile /tmp >/dev/null
+          if ! buildah push probe-smoke \
+               docker://ghcr.io/faulty-technology/kinoite-nuc:arc-probe-smoke \
+               > /tmp/smoke-push.log 2>&1; then
+            echo "::error::workflow-token push smoke failed: $(tail -1 /tmp/smoke-push.log)"
+            exit 1
+          fi
+          echo "push smoke OK (kinoite-nuc:arc-probe-smoke)"
+          buildah rmi probe-smoke >/dev/null
 
       - name: Attest build provenance push (token scope, same action as build.yml)
         id: attest
