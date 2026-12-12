@@ -66,13 +66,20 @@ jobs:
         run: |
           set -eux
           buildah info
+          # Mirrors build.yml's SBOM-extraction shape: bud outside, then the
+          # from/mount/unmount/rm cycle inside `buildah unshare` (the rootless
+          # overlay driver refuses a plain `buildah mount`). Flags precede the
+          # context — buildah bud takes at most one positional arg.
           printf 'FROM scratch\n' > /tmp/probe.Containerfile
-          buildah bud -t probe-local /tmp -f /tmp/probe.Containerfile
-          CONTAINER=$(buildah from probe-local)
-          MOUNT=$(buildah mount "$CONTAINER")
-          test -d "$MOUNT"
-          buildah unmount "$CONTAINER"
-          buildah rm "$CONTAINER"
+          buildah bud -t probe-local -f /tmp/probe.Containerfile /tmp
+          buildah unshare bash -c '
+            set -eu
+            CONTAINER=$(buildah from probe-local)
+            MOUNT=$(buildah mount "$CONTAINER")
+            test -d "$MOUNT"
+            buildah unmount "$CONTAINER"
+            buildah rm "$CONTAINER"
+          '
           buildah rmi probe-local
 
       - name: gh authenticated under installation token covering this repo
