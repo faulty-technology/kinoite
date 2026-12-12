@@ -62,7 +62,9 @@ jobs:
           while IFS= read -r l; do echo "::notice::$l"; done < /tmp/fingerprint.txt
       - name: Variant builds (real Containerfile.nuc)
         run: |
-          set -uo pipefail
+          # set +e: GitHub runs this as bash -e; the default variant's semodule
+          # failure is EXPECTED and must not kill the step before verdicts.
+          set +e -u -o pipefail
           # Warm the default store's base so the default variant doesn't pull.
           buildah pull quay.io/fedora/fedora-bootc:44 >/dev/null 2>&1 || true
           run_variant() {
@@ -86,12 +88,10 @@ jobs:
             echo "::notice::variant $name rc=$rc semodule_failed=$se_status exdev=$exdev"
             grep -E "semodule|Directory not empty|Invalid cross-device" "$dir/build.log" 2>/dev/null | tail -4 | while IFS= read -r l; do echo "::notice::$name| ${l:0:150}"; done
           }
-          # Baseline first (fast-fails at ~2 min), then the two forced variants
-          # concurrently — isolated stores don't collide, node has headroom.
+          # Baseline first (fast-fails at ~2 min; fingerprint says default IS
+          # kernel-overlay, so koverlay is redundant), then forced-fuse.
           run_variant default DEFAULT
-          run_variant koverlay KERNEL &
-          run_variant fforce FUSE &
-          wait
+          run_variant fforce FUSE
           echo "::notice::all variants complete"
 
   spike-build:
