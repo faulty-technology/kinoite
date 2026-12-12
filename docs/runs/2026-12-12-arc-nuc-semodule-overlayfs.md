@@ -38,11 +38,13 @@ and ships a bats-tested copy-up fix (commit 507f510e + refinement 8686a192).
 | Run | Test | Result |
 |---|---|---|
 | 49030597087 / 49032867154 | full 3-image spike on b2 | kinoite+north SUCCESS end-to-end; nuc fails at semodule (2×) |
-| 49034862896 | A1 synthesized mini-probe | invalid (bare CIL lacks package types; fresh state doesn't reproduce) |
-| 49034995466 | A2 real build per storage variant | died on inherited `-e` (fixed); fingerprint: **default = rootless kernel overlay**, no fuse helper |
-| 49035553794 | A3 default vs forced-fuse | identical failure (`exdev=2 semodule_failed=2` both); fuse-engagement label unverified |
+| 49034862896 | (infra) first probe attempt | workflow rejected at parse time — job-level `if` cannot use the `matrix` context; 0 jobs, no data |
+| 49034995466 | A1 synthesized mini-probe (mv + bare CIL, 3 storage variants) | invalid as evidence: fresh container doesn't reproduce the mid-build EXDEV state; bare CIL lacks the package types (`SEMODULE-EXIT=1` everywhere) |
+| 49035553794 | A2 real nuc build per storage variant | died on inherited `bash -e` before verdicts (fixed); fingerprint captured: **default = rootless kernel overlay**, no fuse helper |
+| 49035741641 | A3 default vs forced-fuse, real builds | identical failure (`exdev=2 semodule_failed=2` both); fuse-engagement label unverified |
 | 49036085857 | A4 rootful (`sudo buildah`, passwordless sudo in image) | identical failure → userns/fuse exonerated |
-| 49036723526 | A5 mkdirprev + A6 copyup (mv round trip) | both dead: EXDEV hits the *source* `active` regardless; redirect/copy-up state survives the round trip |
+| 49036723526 | A5 mkdirprev + copyup (python apply) | mkdirprev dead: EXDEV hits the *source* `active`; copyup never ran (apply FAILED, traceback in Forbidden log channel) |
+| 49036957530 | A6 copyup (awk+heredoc insertion, validated locally) | dead: EXDEV warning persists (rc=126); overlay copy-up/redirect state survives the mv round trip |
 | 49037362112 | **A7 emptyDir-backed store, plain nuc build** | **rc=0, `Checks passed: 14`, `semodule_failed=0`** (EXDEV warning still fires once — inherent — but the fallback state is consistent, so `semodule -i` succeeds) |
 
 Fingerprint (A7): store on `/dev/nvme0n1p3 ... type xfs` (emptyDir, raw XFS),
@@ -75,11 +77,14 @@ then `semodule`; tested against real overlayfs). That is a kinoite-repo change
 
 ## Flip status
 
-`build.yml` (kinoite main, commit c44909d): kinoite + kinoite-north on
-`arc-kinoite`, nuc on `ubuntu-24.04` (staged). Production run 49036497239:
-all legs + cleanup SUCCESS — first production images built on the nuc.
-nuc flip pending decision (emptyDir fix proven at build-leg level by A7;
-push/sign/attest legs runner-agnostic, proven on kinoite/north).
+Full migration landed 2026-12-12 (kinoite main): all three images build on
+`arc-kinoite`. The staged step (kinoite + north, commit `c44909d`) was
+production-verified by run 49036497239 — all legs + cleanup SUCCESS, first
+production images built on the nuc (dep-graph/SARIF/cosign/attest green
+on-pod). The nuc flip commit followed immediately: first all-ARC production
+run `49041044950` (in flight at time of writing; build leg already proven by
+probe 49037362112). `Maximize build space` is gated off for all three legs
+(`maximize_space: false`).
 
 ## Cleanup debt (user action)
 
