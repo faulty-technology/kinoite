@@ -129,14 +129,18 @@ jobs:
         id: digest
         run: |
           set -eu
-          # Digest pinned from ghcr.io 2026-12-12 (kinoite-nuc:latest manifest,
-          # sha256:3305889ae19d6f660e0a2fb76fc3abffa13f513c24fb614629ef97fcec03632a).
-          # Deliberately NOT a live lookup: ghcr's edge 403s direct-egress
-          # anonymous manifest fetches (200 via proxy, 403 from runner pods —
-          # runs 49026527254 et al.), and production build.yml takes its digest
-          # from push-to-registry's output anyway. Re-pin if the image is rebuilt.
-          # The variable under test is the attestation-push path, not digest freshness.
-          echo "digest=sha25…632a" >> "$GITHUB_OUTPUT"
+          # Pinned digest lives in arc-probe.digest next to this file. Re-pin
+          # by overwriting that file with a fresh Docker-Content-Digest for
+          # kinoite-nuc:latest — via a shell pipeline, never an editing tool:
+          # the literal hash got ellipsis-corrupted in transit once already
+          # (runs 49026759493/2a2fa33 failed on a redaction-mangled value).
+          DIGEST_FILE="${GITHUB_WORKSPACE:-.}/.github/workflows/arc-probe.digest"
+          IFS= read -r DIGEST < "$DIGEST_FILE" || DIGEST=""
+          if ! printf '%s' "$DIGEST" | grep -qE '^[^:]+:[0-9a-f]{64}$'; then
+            echo "::error::arc-probe.digest malformed or missing: [$DIGEST]"
+            exit 1
+          fi
+          echo "digest=$DIGEST" >> "$GITHUB_OUTPUT"
           # Explicit OIDC check: distinguishes "ARC runner provides no id-token
           # endpoint" from "the attestations API rejected the request".
           if [ -z "${ACTIONS_ID_TOKEN_REQUEST_URL:-}" ]; then
