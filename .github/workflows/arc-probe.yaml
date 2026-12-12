@@ -1,0 +1,123 @@
+---
+# Probe for the arc-kinoite ARC scale set (homelab change
+# add-kinoite-build-runners, task 2.3 / dependent work). Proves on a real
+# ephemeral runner pod:
+#   1. buildah works without a docker daemon (bud + mount + rm cycle — the
+#      same shape the SBOM-extraction step uses),
+#   2. gh authenticates under the App-installation token and the installation
+#      covers this repo,
+#   3. the token-scoped build steps work under that token: dependency-graph
+#      snapshot POST (same gh api call as build.yml), SARIF upload (same
+#      upload-sarif action), and attestation push (same
+#      attest-build-provenance action, against the already-published
+#      kinoite-nuc digest — no image push side effects),
+#   4. the runner pod terminates after the job and the scale set returns to
+#      zero (checked cluster-side; recorded in the homelab run doc).
+# Token-scope gaps FAIL LOUDLY here, one named step per capability; fix is an
+# App permission (user) or dropping the step with explicit sign-off — never
+# silently.
+name: ARC arc-kinoite probe
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: read
+  security-events: write
+  id-token: write
+  attestations: write
+
+jobs:
+  probe:
+    name: Probe arc-kinoite capabilities
+    runs-on: [arc-kinoite]
+    steps:
+      - name: Checkout (Contents: read under installation token)
+        uses: actions/checkout@v7
+
+      - name: Toolchain present
+        run: |
+          buildah --version
+          gh --version
+          fuse-overlayfs --version
+          python3 --version
+          # No docker daemon may be present — the buildah shape requires it.
+          if command -v docker >/dev/null 2>&1; then
+            echo "::error::docker CLI present on an arc-kinoite pod — template regression"; exit 1
+          fi
+
+      - name: buildah bud + mount + rm cycle (no daemon)
+        run: |
+          set -eux
+          buildah info
+          printf 'FROM scratch\n' > /tmp/probe.Containerfile
+          buildah bud -t probe-local /tmp -f /tmp/probe.Containerfile
+          CONTAINER=$(buildah from probe-local)
+          MOUNT=$(buildah mount "$CONTAINER")
+          test -d "$MOUNT"
+          buildah unmount "$CONTAINER"
+          buildah rm "$CONTAINER"
+          buildah rmi probe-local
+
+      - name: gh authenticated under installation token covering this repo
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh auth status
+          gh api repos/${{ github.repository }} --jq '.full_name'
+          # Installation scope: this repo must be listed.
+          gh api /installation/repositories --jq '.repositories[].full_name' \
+            | grep -xF "${{ github.repository }}"
+
+      - name: Dependency-graph snapshot POST (token scope)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          python3 - <<'EOF'
+          import json, os
+          snapshot = {
+              "version": 0,
+              "sha": os.environ["GITHUB_SHA"],
+              "ref": f"refs/heads/{os.environ['GITHUB_REF_NAME']}",
+              "scanned": "2026-01-01T00:00:00Z",
+              "job": {"correlator": "arc-probe", "id": os.environ["GITHUB_RUN_ID"]},
+              "detector": {"name": "arc-kinoite-probe", "version": "0.0.0",
+                           "url": "https://github.com/faulty-technology/kinoite"},
+              "manifests": {},
+          }
+          json.dump(snapshot, open("probe-snapshot.json", "w"))
+          EOF
+          # Same call build.yml's "Submit dependencies to dependency graph" makes.
+          gh api --method POST /repos/${{ github.repository }}/dependency-graph/snapshots \
+            --input probe-snapshot.json
+
+      - name: SARIF upload via codeql action (token scope)
+        uses: github/codeql-action/upload-sarif@v4
+        with:
+          sarif_file: .github/workflows/arc-probe.sarif
+          category: arc-kinoite-probe
+
+      - name: Resolve kinoite-nuc digest for attestation target
+        id: digest
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          # ghcr accepts the installation token directly as the registry bearer.
+          DIGEST=$(curl -fsSL \
+            -H "Authorization: Bearer ***}" \
+            -H "Accept: application/vnd.oci.image.index.v1+json, application/vnd.oci.image.manifest.v1+json, application/vnd.docker.distribution.manifest.list.v2+json, application/vnd.docker.distribution.manifest.v2+json" \
+            -D - -o /dev/null \
+            "https://ghcr.io/v2/faulty-technology/kinoite-nuc/manifests/latest" \
+            | tr -d '\r' | awk 'tolower($1)=="docker-content-digest:"{print $2}')
+          test -n "$DIGEST"
+          echo "digest=$DIGEST" >> "$GITHUB_OUTPUT"
+
+      - name: Attest build provenance push (token scope, same action as build.yml)
+        uses: actions/attest-build-provenance@v4
+        with:
+          subject-name: ghcr.io/faulty-technology/kinoite-nuc
+          subject-digest: ${{ steps.digest.outputs.digest }}
+          push-to-registry: true
