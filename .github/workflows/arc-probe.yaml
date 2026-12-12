@@ -146,8 +146,34 @@ jobs:
           echo "OIDC endpoint present"
 
       - name: Attest build provenance push (token scope, same action as build.yml)
+        id: attest
+        continue-on-error: true
         uses: actions/attest-build-provenance@v4
         with:
           subject-name: ghcr.io/faulty-technology/kinoite-nuc
           subject-digest: ${{ steps.digest.outputs.digest }}
           push-to-registry: true
+
+      - name: OIDC + attestation outcome diagnostics
+        if: always()
+        run: |
+          # GH's log store 403s this token, so capture the decisive facts from
+          # inside the pod instead of reading job logs afterwards.
+          echo "attest-step-outcome=${{ steps.attest.outcome }}"
+          CODE=$(curl -sS -o /tmp/oidc.json -w '%{http_code}' \
+            -H "Authorization: bearer ${ACTIONS_ID_TOKEN_REQUEST_TOKEN}" \
+            "${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=sigstore" || echo 000)
+          echo "oidc-request-http=$CODE"
+          if [ "$CODE" = "200" ]; then
+            python3 - <<'EOF'
+          import json, base64
+          tok = json.load(open('/tmp/oidc.json')).get('value', '')
+          parts = tok.split('.')
+          if len(parts) >= 2:
+              pad = parts[1] + '='*(-len(parts[1]) % 4)
+              claims = json.loads(base64.urlsafe_b64decode(pad))
+              print('oidc-claims:', {k: claims.get(k) for k in ('aud','sub','iss','nbf','exp') if k in claims})
+          else:
+              print('oidc token is not a JWT (len %d)' % len(tok))
+          EOF
+          fi
