@@ -149,6 +149,20 @@ jobs:
           fi
           echo "OIDC endpoint present"
 
+      - name: ghcr credential file for attestation push
+        env:
+          GH_ACTOR: ${{ github.actor }}
+        run: |
+          set -eu
+          # actions/attest pushes the attestation artifact via the docker
+          # credential store; ARC pods ship none (build.yml's login step —
+          # docker/login-action — creates it before the push/attest steps on
+          # GitHub-hosted). Mirror that: write the same ~/.docker/config.json.
+          mkdir -p "$HOME/.docker"
+          AUTH=$(printf '%s:%s' "$GH_ACTOR" "$GITHUB_TOKEN" | base64 -w0)
+          printf '{"auths":{"ghcr.io":{"auth":"%s"}}}\n' "$AUTH" > "$HOME/.docker/config.json"
+          echo "credential file written"
+
       - name: Attest build provenance push (token scope, same action as build.yml)
         id: attest
         uses: actions/attest-build-provenance@v4
