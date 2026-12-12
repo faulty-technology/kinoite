@@ -1,0 +1,262 @@
+# ARC arc-kinoite sizing spike (task 3.1).
+#
+# Mirrors build.yml's publish pipeline end-to-end on arc-kinoite pods —
+# buildah-build → additive SBOM → grype → ghcr push → cosign sign → attest —
+# for all three matrix images CONCURRENTLY (three jobs, no `needs`, matching
+# maxRunners: 3). Purpose: per-step timings (read post-run from the run API —
+# jobs[].steps[].startedAt/completedAt) and node/pod resource usage during the
+# build, to finalize the arc-kinoite ephemeral-storage bounds.
+#
+# Differences from build.yml, deliberate:
+#   - No `Maximize build space` step (the flip removes it; ARC pods have no
+#     GitHub-image software to strip).
+#   - Spike tag (arc-spike-<run_id>) instead of latest/date tags — production
+#     tags are untouched. The spike versions are cleanup debt (delete after).
+#   - No dependency-graph POST / SARIF upload (proven by the probe; this run
+#     measures build+push resources, not repo-scope capabilities).
+#   - No `if:` event/ref guards — those would skip everything on a branch push.
+#
+# Resources: a background sampler writes /tmp/spike/resources.csv (storage du
+# every 30s, memory + rootfs df every 5s); the final steps stop it and upload
+# the CSV + a summary as an artifact (GH's log store is Forbidden for this
+# token, so artifacts + annotations are the readable channels). A run fires on
+# any push touching this file.
+name: ARC arc-kinoite sizing spike
+
+on:
+  push:
+    branches: [arc-probe]
+    paths: ['.github/workflows/arc-spike.yaml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+  id-token: write
+  attestations: write
+
+env:
+  IMAGE_REGISTRY: ghcr.io/${{ github.repository_owner }}
+
+jobs:
+  spike-build:
+    name: Spike ${{ matrix.image }}
+    runs-on: [arc-kinoite]
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - image: kinoite
+            containerfile: Containerfile
+          - image: kinoite-north
+            containerfile: Containerfile.north
+          - image: kinoite-nuc
+            containerfile: Containerfile.nuc
+
+    steps:
+      - name: Start resource sampler
+        run: |
+          set -eu
+          mkdir -p /tmp/spike
+          echo "ts,storage_du,tmp_du,mem_current,mem_max,mem_avail,df_used,df_avail" > /tmp/spike/resources.csv
+          nohup sh -c '
+            i=0
+            while true; do
+              TS=$(date +%s)
+              MC=$(cat /sys/fs/cgroup/memory.current 2>/dev/null || echo 0)
+              MM=$(cat /sys/fs/cgroup/memory.max 2>/dev/null || echo 0)
+              MA=$(( $(grep MemAvailable /proc/meminfo | tr -dc "0-9") * 1024 ))
+              DFU=$(df -B1 --output=used / 2>/dev/null | tail -1 | tr -d " ")
+              DFA=$(df -B1 --output=avail / 2>/dev/null | tail -1 | tr -d " ")
+              ST=""; TM=""
+              if [ $((i % 6)) -eq 0 ]; then
+                ST=$(du -sb "$HOME/.local/share/containers/storage" 2>/dev/null | cut -f1)
+                TM=$(du -sb /tmp 2>/dev/null | cut -f1)
+              fi
+              echo "$TS,$ST,$TM,$MC,$MM,$MA,$DFU,$DFA" >> /tmp/spike/resources.csv
+              i=$((i+1))
+              sleep 5
+            done' >/dev/null 2>&1 &
+          echo $! > /tmp/spike/sampler.pid
+          echo "sampler started (pid $(cat /tmp/spike/sampler.pid))"
+
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Get current date
+        id: date
+        run: |
+          echo "date=$(date -u +%Y\-%m\-%d\T%H\:%M\:%S\Z)" >> $GITHUB_OUTPUT
+
+      - name: Image Metadata
+        uses: docker/metadata-action@v6
+        id: metadata
+        with:
+          tags: |
+            type=raw,value=arc-spike-${{ github.run_id }}
+          labels: |
+            org.opencontainers.image.created=${{ steps.date.outputs.date }}
+            org.opencontainers.image.description=ARC sizing spike (disposable tag)
+            org.opencontainers.image.source=https://github.com/${{ github.repository }}
+            org.opencontainers.image.title=${{ matrix.image }}
+            org.opencontainers.image.url=https://github.com/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.vendor=${{ github.repository_owner }}
+            containers.bootc=1
+
+      - name: Build Image (mirror of build.yml)
+        id: build_image
+        uses: redhat-actions/buildah-build@v3
+        with:
+          containerfiles: |
+            ./${{ matrix.containerfile }}
+          image: ${{ matrix.image }}
+          tags: ${{ steps.metadata.outputs.tags }}
+          labels: ${{ steps.metadata.outputs.labels }}
+          build-args: |
+            IMAGE_NAME=${{ matrix.image }}
+          oci: false
+
+      - name: Generate additive SBOM (mirror of build.yml)
+        run: |
+          buildah unshare bash -c '
+            CONTAINER=$(buildah from localhost/${{ matrix.image }}:latest)
+            MOUNT=$(buildah mount $CONTAINER)
+            cp "$MOUNT/usr/share/kinoite/additive-sbom.tsv" additive-packages.tsv
+            buildah unmount $CONTAINER
+            buildah rm $CONTAINER
+          '
+          python3 -c "
+          import json, urllib.parse
+          packages = []
+          for line in open('additive-packages.tsv'):
+              name, version, lic = line.strip().split('\t')
+              purl = f'pkg:rpm/fedora/{urllib.parse.quote(name, safe=\"\")}@{urllib.parse.quote(version, safe=\"\")}'
+              packages.append({
+                  'SPDXID': f'SPDXRef-{name}',
+                  'name': name,
+                  'versionInfo': version,
+                  'downloadLocation': 'NOASSERTION',
+                  'filesAnalyzed': False,
+                  'licenseDeclared': lic,
+                  'externalRefs': [{
+                      'referenceCategory': 'PACKAGE-MANAGER',
+                      'referenceType': 'purl',
+                      'referenceLocator': purl
+                  }]
+              })
+          root = {
+              'SPDXID': 'SPDXRef-image',
+              'name': '${{ matrix.image }}',
+              'versionInfo': '${{ github.sha }}',
+              'downloadLocation': 'https://github.com/${{ github.repository }}',
+              'filesAnalyzed': False
+          }
+          doc = {
+              'spdxVersion': 'SPDX-2.3',
+              'dataLicense': 'CC0-1.0',
+              'SPDXID': 'SPDXRef-DOCUMENT',
+              'name': '${{ matrix.image }}-additive',
+              'documentNamespace': 'https://github.com/${{ github.repository }}/sbom/${{ github.sha }}',
+              'packages': [root] + packages,
+              'relationships': [
+                  {'spdxElementId': 'SPDXRef-DOCUMENT', 'relatedSpdxElement': 'SPDXRef-image', 'relationshipType': 'DESCRIBES'}
+              ] + [
+                  {'spdxElementId': 'SPDXRef-image', 'relatedSpdxElement': f'SPDXRef-{p[\"name\"]}', 'relationshipType': 'DEPENDS_ON'}
+                  for p in packages
+              ]
+          }
+          json.dump(doc, open('sbom-additive.spdx.json', 'w'), indent=2)
+          "
+
+      - name: Scan additive SBOM with Grype (mirror of build.yml)
+        uses: anchore/scan-action@v7
+        id: scan
+        with:
+          sbom: sbom-additive.spdx.json
+          fail-build: false
+          output-format: sarif
+
+      - name: Login to GHCR (workflow token — same as build.yml)
+        uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Push To GHCR (spike tag)
+        id: push
+        uses: redhat-actions/push-to-registry@v3
+        with:
+          registry: ${{ env.IMAGE_REGISTRY }}
+          image: ${{ matrix.image }}
+          tags: arc-spike-${{ github.run_id }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Install Cosign (mirror of build.yml)
+        uses: sigstore/cosign-installer@v4.1.4
+        with:
+          cosign-release: "v2.6.1"
+
+      - name: Sign container image (mirror of build.yml)
+        run: |
+          IMAGE_FULL="${{ env.IMAGE_REGISTRY }}/${{ matrix.image }}"
+          cosign sign -y --key env://COSIGN_PRIVATE_KEY "${IMAGE_FULL}@${{ steps.push.outputs.digest }}"
+        env:
+          COSIGN_EXPERIMENTAL: false
+          COSIGN_PRIVATE_KEY: ${{ secrets.SIGNING_SECRET }}
+
+      - name: Attest build provenance (mirror of build.yml)
+        uses: actions/attest-build-provenance@v4
+        with:
+          subject-name: ${{ env.IMAGE_REGISTRY }}/${{ matrix.image }}
+          subject-digest: ${{ steps.push.outputs.digest }}
+          push-to-registry: true
+
+      - name: Stop sampler + summarize
+        if: always()
+        run: |
+          kill "$(cat /tmp/spike/sampler.pid)" 2>/dev/null || true
+          python3 - <<'EOF'
+          import csv
+          rows = [r for r in csv.reader(open('/tmp/spike/resources.csv')) if r and r[0] != 'ts']
+          def col(i):
+              vals = []
+              for r in rows:
+                  if len(r) > i and r[i]:
+                      try:
+                          vals.append(int(r[i]))
+                      except ValueError:
+                          pass
+              return vals
+          gi = lambda n: f"{n/2**30:.2f} GiB" if n else "n/a"
+          st, tm, mc, mm, ma, dfu, dfa = (col(i) for i in (1, 2, 3, 4, 5, 6, 7))
+          span = (int(rows[-1][0]) - int(rows[0][0])) if rows else 0
+          lines = [
+              f"samples={len(rows)} span_s={span}",
+              f"storage_du peak={gi(max(st) if st else 0)} last={gi(st[-1] if st else 0)}",
+              f"tmp_du peak={gi(max(tm) if tm else 0)}",
+              f"mem_current peak={gi(max(mc) if mc else 0)} cgroup_limit={gi(max(mm) if mm and max(mm) > 2**60 else 0) if mm else 'n/a'}",
+              f"mem_avail min={gi(min(ma) if ma else 0)} (node MemAvailable)",
+              f"df_used peak={gi(max(dfu) if dfu else 0)} df_avail min={gi(min(dfa) if dfa else 0)} (node root fs)",
+          ]
+          out = "\n".join(lines)
+          open('/tmp/spike/summary.txt', 'w').write(out + "\n")
+          print(out)
+          mem_cap = max(mm) if mm and max(mm) < 2**60 else 0
+          if mc and mem_cap and max(mc) > 0.9 * mem_cap:
+              print("::warning::memory peak exceeded 90% of the cgroup limit")
+          if st and max(st) > 55 * 2**30:
+              print("::warning::buildah storage peak exceeded 55 GiB")
+          EOF
+
+      - name: Upload spike metrics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: spike-metrics-${{ matrix.image }}
+          path: |
+            /tmp/spike/resources.csv
+            /tmp/spike/summary.txt
+          if-no-files-found: warn

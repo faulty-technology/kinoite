@@ -20,12 +20,10 @@
 name: ARC arc-kinoite probe
 
 on:
-  # The probe lives on the arc-probe branch (not main) — workflow_dispatch
-  # only resolves against the default branch, so a branch-scoped push trigger
-  # is how the run gets fired until this file lands on main. Each push to
-  # arc-probe runs one probe.
-  push:
-    branches: [arc-probe]
+  # Probe complete (2026-12-12, runs 49029164899 + 49029267402 green; evidence
+  # in docs/runs/2026-12-12-arc-kinoite-probe.md). Trigger disabled so pushes
+  # to this branch don't re-fire it and steal a runner slot from the sizing
+  # spike's concurrency measurement. Re-enable the push trigger to re-run.
   workflow_dispatch:
 
 permissions:
