@@ -48,9 +48,18 @@ jobs:
           gh --version
           fuse-overlayfs --version
           python3 --version
-          # No docker daemon may be present — the buildah shape requires it.
-          if command -v docker >/dev/null 2>&1; then
-            echo "::error::docker CLI present on an arc-kinoite pod — template regression"; exit 1
+          # The spec bans the dind sidecar and DOCKER_HOST wiring — not a CLI
+          # binary (the stock base image ships /usr/bin/docker). Assert no
+          # daemon is reachable: the buildah cycle below is the real
+          # daemonless proof.
+          if [ -n "${DOCKER_HOST:-}" ]; then
+            echo "::error::DOCKER_HOST is set — dind wiring regression"; exit 1
+          fi
+          if pgrep -x dockerd >/dev/null 2>&1; then
+            echo "::error::dockerd is running — dind sidecar present"; exit 1
+          fi
+          if [ -S /var/run/docker.sock ]; then
+            echo "::error::/var/run/docker.sock exists — dind sidecar present"; exit 1
           fi
 
       - name: buildah bud + mount + rm cycle (no daemon)
