@@ -28,7 +28,10 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  # Mirrors build.yml: the dependency-graph snapshot POST needs contents-write.
+  # (Under ARC the installation token's scope is capped by the App's
+  # permissions; the declaration matters if GitHub intersects the two.)
+  contents: write
   packages: read
   security-events: write
   id-token: write
