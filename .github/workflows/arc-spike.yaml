@@ -48,10 +48,13 @@ jobs:
         include:
           - image: kinoite
             containerfile: Containerfile
+            base: quay.io/fedora/fedora-kinoite:44
           - image: kinoite-north
             containerfile: Containerfile.north
+            base: quay.io/fedora/fedora-kinoite:44
           - image: kinoite-nuc
             containerfile: Containerfile.nuc
+            base: quay.io/fedora/fedora-bootc:44
 
     steps:
       - name: Start resource sampler
@@ -111,7 +114,7 @@ jobs:
           # quay.io (node had 728G free — network, not capacity). Isolate the
           # flaky leg into a named, retried step so Build Image timing stays
           # clean and the quay question gets a definitive per-attempt answer.
-          BASE=quay.io/fedora/fedora-bootc:44
+          BASE=${{ matrix.base }}
           for i in 1 2 3; do
             if buildah pull "$BASE"; then
               echo "base pulled (attempt $i)"
