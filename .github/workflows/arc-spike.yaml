@@ -50,6 +50,10 @@ jobs:
   storage-probe:
     name: emptyDir store probe v7 (plain nuc build)
     runs-on: [arc-kinoite]
+    # Gated off: the emptyDir experiment was reverted (homelab 1930456 —
+    # per-pod variance in production run 49041044950 attempt 1). The nuc
+    # semodule fix now lives in k3s.sh; nuc-verify below covers it.
+    if: false
     steps:
       - uses: actions/checkout@v4
       - name: Store placement fingerprint
@@ -397,3 +401,28 @@ jobs:
             /tmp/probe/verdicts.txt
             /tmp/probe/build-*.log
           if-no-files-found: warn
+
+  nuc-verify:
+    name: nuc copy-up verify (k3s.sh semodule fix)
+    runs-on: [arc-kinoite]
+    # Verifies the SELinux sandbox copy-up in build_files/profiles/nuc/k3s.sh
+    # on the reverted (no-emptyDir) ARS template. Bare buildah bud mirrors
+    # build.yml's Build Image invocation (same flags, docker format,
+    # IMAGE_NAME build-arg). Expected on success: rc=0, the %post EXDEV
+    # warning still prints once (inherent), checks_passed_lines>=1.
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build Containerfile.nuc
+        run: |
+          set +e -u -o pipefail
+          buildah bud --tls-verify=true --format docker --build-arg IMAGE_NAME=kinoite-nuc -t localhost/kinoite-nuc:copyup-verify -f Containerfile.nuc . > /tmp/nuc-verify.log 2>&1
+          rc=$?
+          se=$(grep -c "semodule:  Failed" /tmp/nuc-verify.log 2>/dev/null); se=${se:-0}
+          ex=$(grep -c "Invalid cross-device link" /tmp/nuc-verify.log 2>/dev/null); ex=${ex:-0}
+          chk=$(grep -c "Checks passed" /tmp/nuc-verify.log 2>/dev/null); chk=${chk:-0}
+          echo "::notice::nuc-verify rc=$rc semodule_failed=$se exdev=$ex checks_passed_lines=$chk"
+          grep -E "semodule|Directory not empty|Invalid cross-device|Checks passed|Error:" /tmp/nuc-verify.log 2>/dev/null | tail -8 | while IFS= read -r l; do echo "::notice::nuc-verify| ${l:0:150}"; done
+          if [ "$rc" -ne 0 ]; then
+            echo "::error::nuc-verify build failed rc=$rc semodule_failed=$se exdev=$ex"
+          fi
+          exit "$rc"

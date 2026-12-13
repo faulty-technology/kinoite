@@ -24,6 +24,23 @@ REPO
 
 install_pkgs k3s-selinux
 
+# SELinux sandbox copy-up: under nested overlayfs (buildah inside a container),
+# k3s-selinux's %post renames /etc/selinux/targeted/active across layers ->
+# EXDEV -> libsemanage's non-atomic copy fallback leaves the sandbox
+# inconsistent -> the semodule -i below dies with ENOTEMPTY. Clear the stale
+# tmp/previous, copy the whole sandbox up into the container's writable layer,
+# and move it back so every subsequent rename is intra-layer. The %post EXDEV
+# warning still prints once; what matters is that its broken fallback state is
+# discarded before the explicit semodule. Upstream fix + bats tests:
+# tuna-os/tunaOS#1725 (commits 507f510e, 8686a192). Evidence:
+# docs/runs/2026-12-12-arc-nuc-semodule-overlayfs.md
+if [[ -d /etc/selinux/targeted ]]; then
+    rm -rf /etc/selinux/targeted/tmp /etc/selinux/targeted/previous
+    cp -a /etc/selinux/targeted /etc/selinux/targeted.copyup
+    rm -rf /etc/selinux/targeted
+    mv /etc/selinux/targeted.copyup /etc/selinux/targeted
+fi
+
 ### Device plugins under k3s
 # container-selinux lets container_device_plugin_t connect only to kubelet_t;
 # k3s's embedded kubelet runs as container_runtime_t, so plugins (Intel GPU)
