@@ -234,7 +234,9 @@ DENSE2='    tp: 2
 
 # Qwen4-35B-A3B: the model card's settings, with the 19 GiB n-gram table read from disk rather
 # than pinned in host RAM, which the engine picks on its own, and a 300,000-token window in place
-# of the card's 200,000. The checkpoint's own is 1,048,576; 300,000 leaves a client that compacts
+# of the card's 200,000. kv-cache-dtype is left at the engine's default, bf16, in place of the
+# card's i8: full-precision K and V at twice the bytes a token, so the pool holds about half the
+# tokens. The checkpoint's own is 1,048,576; 300,000 leaves a client that compacts
 # near 262,144 its whole output budget. Its template takes low, high and
 # xhigh and defaults to high itself, so the unit sets no default: a server default is an effort
 # the template sees on every request, and it refuses enable_thinking false beside one. medium,
@@ -243,7 +245,6 @@ DENSE2='    tp: 2
 QWEN4='    tp: 2
     max-model-len: 300000
     max-num-seqs: 16
-    kv-cache-dtype: i8
     checkpoint-slots: 32
     ngram-placement: disk
     reasoning-effort-map: {medium: high, max: xhigh, minimal: low}'

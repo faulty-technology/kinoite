@@ -191,12 +191,14 @@ as `Qwen4-35B-A3B`, not `Qwen3.8`.
 - **The first start downloads 58 GB.** The file's name is not its repo's
   (`qwen4-35b-a3b-iq8r-rtn`); the unit passes both.
 - **Its settings are a YAML file,** `/etc/radiance/radiance-qwen4.yaml`: the
-  model card's (16 sequences, int8 KV, 32 checkpoint slots), with the 19 GiB
-  n-gram table read from disk rather than pinned in host RAM and a 300,000-token
-  window in place of the card's 200,000.
-- **Memory:** both cards are taken whole. The KV pool is about two million tokens
-  (2,075,820 at the card's 200,000-token window,
-  docs/runs/2026-12-06-radiance-260-qwen4.md). About
+  model card's (16 sequences, 32 checkpoint slots), with the 19 GiB n-gram
+  table read from disk rather than pinned in host RAM, a 300,000-token window in
+  place of the card's 200,000, and a bf16 KV cache in place of the card's int8.
+- **Memory:** both cards are taken whole. With the card's int8 KV cache the pool
+  was about two million tokens (2,075,820 at a 200,000-token window,
+  docs/runs/2026-12-06-radiance-260-qwen4.md); bf16 costs twice the bytes a
+  token, so expect about half that (unmeasured). The engine prints the pool at
+  start, in the `kv:` line of `journalctl --user -u radiance-qwen4`. About
   3.4 GiB of host RAM stays pinned
   (docs/runs/2026-12-04-radiance-250-qwen4-trial.md).
 - **Effort levels differ.** Its template takes `low`, `high` and `xhigh`, not

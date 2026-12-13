@@ -117,9 +117,10 @@ both 27B builds on 1.17.0 [runs/2026-11-08-radiance-1170-flash-next.md]:
 `high` applies, and it maps `medium` to `high`. Reading the n-gram table from disk is as fast
 as pinning it [runs/2026-12-04-radiance-250-qwen4-trial.md]. A short trial on 2026-12-06
 measured 162–351 tok/s single-stream, about 335 tok/s combined over four streams and a
-2.08M-token KV pool; a decode step takes 25% longer than on 2.5.0, which is the price of 2.6.0's
+2.08M-token KV pool at int8 KV; a decode step takes 25% longer than on 2.5.0, which is the price of 2.6.0's
 fix for greedy output under drafting [runs/2026-12-06-radiance-260-qwen4.md]. 2.9.0 is
-unmeasured here.
+unmeasured here. The unit now runs a bf16 KV cache rather than the card's int8, which roughly
+halves the pool; its size and speed there are unmeasured.
 
 north's local `/etc/kinoite/gpu-tune.conf` sets `POWER_CAP_W=235` and a
 `FAN_CURVE`, overriding the shipped defaults; both 11-07 runs were at 235 W.
