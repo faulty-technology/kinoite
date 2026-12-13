@@ -52,17 +52,37 @@ not overlay. A5/A6 also killed: storage-driver knobs (A3/A4), vfs (subuid
 gid-998 gap: image layers carry gid 998, outside `100000-65536`), rootful
 (A4).
 
-## Fix (shipped, in-scope)
+## Fix
+
+### Attempted and reverted: emptyDir-backed buildah store
 
 Homelab `clusters/nuc/infrastructure/arc/helmrelease-arc-kinoite.yaml`
-(HelmRelease v3): emptyDir `containers-storage` (sizeLimit 25Gi) mounted at
-`/home/runner/.local/share/containers` + pod `fsGroup: 1001`. Layers move off
-the nested overlay onto the node's raw XFS. Single-commit revertable.
+(HelmRelease v3) mounted an emptyDir (sizeLimit 25Gi, pod `fsGroup: 1001`) at
+the rootless buildah store path, moving layers off nested overlay onto raw
+XFS. It worked — nuc built green three times (A7 probe 49037362112,
+production run 49041044950 attempts 1 and 2) — but attempt 1 also failed 2
+of 3 pods (kinoite, kinoite-north) at Build Image with `'overlay' is not
+supported over overlayfs, a mount_program is required`: buildah evaluated an
+overlayfs-backed store root despite the mount being in the template nuc's
+pod demonstrably used in the same run. Attempt 2 (identical template, fresh
+pods) went 3/3 green — per-pod variance, mechanism never identified (failing
+pods are gone; no fingerprints obtainable after the fact). A ~29%
+unexplained per-pod failure rate is not a state to leave production builds
+in. Reverted in homelab `1930456` (HelmRelease v4): ARS back to the bare
+template that was 100% green across all spike and staged-flip history.
 
-Alternative not taken: porting tunaOS's copy-up block into `k3s.sh` (theirs
-copies the whole `targeted/` dir with `cp -a`, clears `tmp`/`previous` first,
-then `semodule`; tested against real overlayfs). That is a kinoite-repo change
-— pending user decision. emptyDir and copy-up are not mutually exclusive.
+### Shipped: SELinux sandbox copy-up in k3s.sh
+
+The deterministic fix, ported from tuna-os/tunaOS#1725 (commits 507f510e,
+8686a192; bats-tested against real overlayfs): after `install_pkgs
+k3s-selinux` and before the explicit `semodule -i`, clear stale
+`tmp`/`previous`, `cp -a` the whole sandbox up into the container's writable
+layer, and `mv` it back — every subsequent rename is intra-layer. The %post
+EXDEV warning still prints once (inherent to cross-layer rename); what
+matters is that its broken fallback state is discarded. Driver-agnostic, no
+infra dependency. Lands in `build_files/profiles/nuc/k3s.sh`; verification =
+arc-spike `nuc-verify` job (bare `buildah bud`, production invocation shape)
+on the reverted template — run 49044440392.
 
 ## Sizing data (openspec task 3.1)
 
@@ -72,8 +92,11 @@ then `semodule`; tested against real overlayfs). That is a kinoite-repo change
   ARC pod vs the 6Gi limit; node MemAvailable floor 52.6 GiB; zero
   OOM/evictions across every spike/probe/flip run.
 - CPU: pods observed at 0.5–1.0 cores vs the 8-core limit.
-- Verdict: 60Gi ephemeral / 6Gi memory / 8 CPU bounds hold with headroom;
-  emptyDir sizeLimit 25Gi caps the store (peak measured 11.96 GiB).
+- Verdict: 60Gi ephemeral / 6Gi memory / 8 CPU bounds hold with headroom.
+  Storage peaks were measured on the bare template (every sizing run
+  predates the emptyDir experiment); memory is unaffected by store location.
+  The shipping shape is bare template + k3s.sh copy-up — first verified by
+  nuc-verify 49044440392, then the post-patch production run.
 
 ## Flip status
 
@@ -94,12 +117,17 @@ demonstrably used in the same run. Mechanism unresolved: per-pod mount
 variance vs action-specific store-path resolution are both open — note the
 previous run passed the same action on an overlay-backed pod rootfs with no
 mount_program, which complicates both explanations. Attempt 2 (rerun of the
-failed legs) in flight at time of writing. If attempt 2 fails identically:
-next evidence is an in-job fingerprint from the failing pod shape (mount/df
-of the store path, `buildah info` GraphDriverName/Root, HOME/XDG env) before
-any further change; fallback is reverting the emptyDir and porting the
-tunaOS copy-up fix into `k3s.sh` (kinoite-repo change, pending user
-decision).
+failed legs, identical template, fresh pods): **all six jobs SUCCESS** —
+three images + three cleanup jobs. Per-pod variance confirmed; mechanism
+never identified. User decision: revert the emptyDir and land the deterministic
+fix in the build instead. EmptyDir reverted (homelab `1930456`, HelmRelease
+v4, ARS bare again); copy-up block ported into `k3s.sh` (arc-probe);
+`nuc-verify` probe running as 49044440392.
+
+**Known window**: from the revert until the k3s.sh patch lands on main, any
+production run's nuc leg fails at semodule (no emptyDir, no copy-up). The
+10:05 UTC nightly is unaffected — the patch lands well before it. Do not
+push kinoite main into the window.
 
 `Maximize build space` is gated off for all three legs
 (`maximize_space: false`).
