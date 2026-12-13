@@ -61,6 +61,17 @@ discovery.relabel "host" {
     target_label = "instance"
     replacement  = "north"
   }
+
+  // The unix exporter's targets arrive with job="integrations/unix" baked in, which beats
+  // job_name below and — because the prometheus receiver derives service.name from job —
+  // made the sender's OTLP identity "integrations/unix". The slash is not in the homelab
+  // OTLP egress contract's identity form (^[a-z0-9][a-z0-9.@-]*$), so override it back to
+  // the decision doc's intended job="node" (identity becomes "node").
+  // homelab openspec change add-otlp-egress-contract, task 1.0.
+  rule {
+    target_label = "job"
+    replacement  = "node"
+  }
 }
 
 prometheus.scrape "host" {
