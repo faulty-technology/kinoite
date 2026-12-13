@@ -4,6 +4,16 @@ Newest first. One bullet per change to the bundle's structure or metadata; a new
 doc gets its family `index.md` line and a bullet here (see
 [how-to/maintain-okf-bundle](how-to/maintain-okf-bundle.md)).
 
+## 2026-12-13
+
+- **Build change**: `.github/workflows/build.yml` refuses to build unless buildah's store is on a
+  real filesystem with kernel overlayfs, and checks the built image's `policy.json` and
+  `rpmdb.sqlite` before pushing; `build_files/profiles/north/radiance.sh` runs `radiance-qwen4`
+  with a bf16 KV cache.
+- **New run**: [runs/2026-12-13-arc-fuse-overlayfs-corruption.md](runs/2026-12-13-arc-fuse-overlayfs-corruption.md) —
+  ARC builds on the pod's overlayfs go through fuse-overlayfs and commit rewritten files as base
+  bytes padded with NULs; an emptyDir store commits them correctly.
+
 ## 2026-12-06
 
 - **Build change**: `build_files/profiles/north/radiance.sh` moves `radiance-qwen4` to radiance

@@ -1,3 +1,7 @@
+---
+type: Run
+---
+
 # 2026-12-12 — ARC nuc build: libsemanage EXDEV on overlayfs (mechanism, evidence, fix)
 
 Harness: `arc-kinoite` scale set (nuc-hosted ARC), runner image

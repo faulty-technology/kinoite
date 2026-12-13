@@ -110,6 +110,20 @@ jobs:
           sep-tags: " "
           sep-annotations: " "
 
+      # buildah must run on kernel overlayfs over a real filesystem. When its
+      # store sits on the pod's own overlayfs it falls back to fuse-overlayfs,
+      # which commits files rewritten in a RUN as the base layer's bytes padded
+      # with NULs. Evidence: docs/runs/2026-12-13-arc-fuse-overlayfs-corruption.md.
+      - name: Check build store
+        run: |
+          backing=$(buildah info --format '{{index .store.GraphStatus "Backing Filesystem"}}')
+          native=$(buildah info --format '{{index .store.GraphStatus "Native Overlay Diff"}}')
+          echo "store: backing=$backing native_overlay_diff=$native"
+          if [ "$backing" = overlayfs ] || [ "$native" != true ]; then
+            echo "::error::buildah store is not on a real filesystem with kernel overlay; refusing to build"
+            exit 1
+          fi
+
       - name: Build Image
         id: build_image
         uses: redhat-actions/buildah-build@v3
@@ -125,6 +139,31 @@ jobs:
           build-args: |
             IMAGE_NAME=${{ matrix.image }}
           oci: false
+
+      # Two files every build rewrites over a base-image layer: the signature
+      # policy (a bad one blocks every later bootc update) and the rpm database.
+      - name: Verify image files
+        run: |
+          buildah unshare bash -c '
+            set -euo pipefail
+            CONTAINER=$(buildah from localhost/${{ matrix.image }}:latest)
+            MOUNT=$(buildah mount $CONTAINER)
+            python3 -I - "$MOUNT" <<"EOF"
+          import json, sqlite3, sys
+          root = sys.argv[1]
+          with open(root + "/etc/containers/policy.json", "rb") as f:
+              raw = f.read()
+          assert b"\0" not in raw, "policy.json contains NUL bytes"
+          policy = json.loads(raw)
+          assert policy["default"] == [{"type": "reject"}], "policy.json is not the signing policy"
+          db = sqlite3.connect("file:" + root + "/usr/share/rpm/rpmdb.sqlite?immutable=1", uri=True)
+          result = db.execute("pragma integrity_check").fetchone()[0]
+          assert result == "ok", "rpmdb.sqlite: " + result[:200]
+          print("policy.json and rpmdb.sqlite OK")
+          EOF
+            buildah unmount $CONTAINER
+            buildah rm $CONTAINER
+          '
 
       - name: Generate additive SBOM
         run: |
