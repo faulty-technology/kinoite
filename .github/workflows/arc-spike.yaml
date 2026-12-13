@@ -405,6 +405,12 @@ jobs:
   nuc-verify:
     name: nuc copy-up verify (k3s.sh semodule fix)
     runs-on: [arc-kinoite]
+    # VERIFIED GREEN 2026-12-12 (run 49044440392): rc=0, Checks passed: 14,
+    # semodule -l reached, k3s_device_plugin present; exdev=2 (the %post and
+    # the explicit semodule -i each still EXDEV — inherent under nested
+    # overlay) but the fallback state is consistent. Final verification =
+    # the production run after k3s.sh lands on main.
+    if: false
     # Verifies the SELinux sandbox copy-up in build_files/profiles/nuc/k3s.sh
     # on the reverted (no-emptyDir) ARS template. Bare buildah bud mirrors
     # build.yml's Build Image invocation (same flags, docker format,
