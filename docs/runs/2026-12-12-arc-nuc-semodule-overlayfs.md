@@ -138,8 +138,16 @@ v4, ARS bare again); copy-up block ported into `k3s.sh` (arc-probe);
 
 **Known window (closed)**: from the revert until the k3s.sh patch landed on
 main, any production run's nuc leg failed at semodule (no emptyDir, no
-copy-up). Patch landed `2b0ccab`; final all-ARC verification run
-`49044911281` in flight at time of writing.
+copy-up). Patch landed `2b0ccab`.
+
+**Final all-ARC run `49044911281`: all six jobs SUCCESS** — first production
+build of all three images on the bare template + copy-up. Timings vs the
+2026-12-12 GitHub-hosted baseline: nuc job total 417 s; Build Image 219 s
+(nuc) / 532 s (kinoite) / 689 s (north) vs baseline 76–289 s — ~2–3× slower
+(three concurrent builds contending on one node, no persistent build cache;
+the persistent-cache backlog trigger, design Decision 7, now has measured
+justification); Grype 84–99 s and Push 59–219 s comparable to baseline.
+Migration complete.
 
 `Maximize build space` is gated off for all three legs
 (`maximize_space: false`).
