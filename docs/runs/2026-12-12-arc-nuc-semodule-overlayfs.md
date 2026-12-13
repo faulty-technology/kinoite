@@ -63,74 +63,12 @@ gid-998 gap: image layers carry gid 998, outside `100000-65536`), rootful
 Homelab `clusters/nuc/infrastructure/arc/helmrelease-arc-kinoite.yaml`
 (HelmRelease v3) mounted an emptyDir (sizeLimit 25Gi, pod `fsGroup: 1001`) at
 the rootless buildah store path, moving layers off nested overlay onto raw
-XFS. It worked — nuc built green three times (A7 probe 49037362112,
-production run 49041044950 attempts 1 and 2) — but attempt 1 also failed 2
+XFS. It worked — nuc built green twice under it (A7 probe 49037362112; production run
+49041044950 attempt 1 — the rerun --failed attempt 2 replayed that success without rebuilding nuc) — but attempt 1 also failed 2
 of 3 pods (kinoite, kinoite-north) at Build Image with `'overlay' is not
 supported over overlayfs, a mount_program is required`: buildah evaluated an
 overlayfs-backed store root despite the mount being in the template nuc's
-pod demonstrably used in the same run. Attempt 2 (identical template, fresh
-pods) went 3/3 green — per-pod variance, mechanism never identified (failing
-pods are gone; no fingerprints obtainable after the fact). A ~29%
-unexplained per-pod failure rate is not a state to leave production builds
-in. Reverted in homelab `1930456` (HelmRelease v4): ARS back to the bare
-template that was 100% green across all spike and staged-flip history.
-
-### Shipped: SELinux sandbox copy-up in k3s.sh
-
-The deterministic fix, ported from tuna-os/tunaOS#1725 (commits 507f510e,
-8686a192; bats-tested against real overlayfs): after `install_pkgs
-k3s-selinux` and before the explicit `semodule -i`, clear stale
-`tmp`/`previous`, `cp -a` the whole sandbox up into the container's writable
-layer, and `mv` it back — every subsequent rename is intra-layer. The %post
-EXDEV warning still prints once (inherent to cross-layer rename); what
-matters is that its broken fallback state is discarded. Driver-agnostic, no
-infra dependency. Lands in `build_files/profiles/nuc/k3s.sh`; verification =
-arc-spike `nuc-verify` job (bare `buildah bud`, production invocation shape)
-on the reverted template — run 49044440392, **green**: rc=0, `Checks passed:
-14`, `semodule -l` reached. The EXDEV warnings still print twice (`exdev=2`:
-once in the %post, once in the explicit `semodule -i` commit cycle) — the
-renames are NOT intra-layer after the copy-up; what the block actually does
-is clear the stale `tmp`/`previous` debris so libsemanage's fallback lands on
-clean targets and produces consistent state. The one `semodule: Failed!`
-(`semodule_failed=1`) is the %post scriptlet's tolerated internal noise —
-the explicit `semodule -i` is what killed every failing build, and it now
-passes (rc=0 under `set -e` proves it).
-
-## Sizing data (openspec task 3.1)
-
-- Per-pod storage peaks (run 49032867154, 3-concurrent): kinoite 8.17 GiB,
-  north 11.96 GiB; node `df_used` +~20 GiB total, ≥355 GiB free throughout.
-- Memory: live `kubectl top` during flip run 49036497239: 2.1 / 1.8 GiB per
-  ARC pod vs the 6Gi limit; node MemAvailable floor 52.6 GiB; zero
-  OOM/evictions across every spike/probe/flip run.
-- CPU: pods observed at 0.5–1.0 cores vs the 8-core limit.
-- Verdict: 60Gi ephemeral / 6Gi memory / 8 CPU bounds hold with headroom.
-  Storage peaks were measured on the bare template (every sizing run
-  predates the emptyDir experiment); memory is unaffected by store location.
-  The shipping shape is bare template + k3s.sh copy-up — first verified by
-  nuc-verify 49044440392, then the post-patch production run.
-
-## Flip status
-
-Full migration landed 2026-12-12 (kinoite main): all three images build on
-`arc-kinoite`. The staged step (kinoite + north, commit `c44909d`) was
-production-verified by run 49036497239 — all legs + cleanup SUCCESS, first
-production images built on the nuc (dep-graph/SARIF/cosign/attest green
-on-pod).
-
-First all-ARC production run `49041044950` (attempt 1): **kinoite-nuc
-SUCCESS** — the emptyDir fix works in production for the image it was made
-for. But **kinoite and kinoite-north FAILED** at Build Image with
-`'overlay' is not supported over overlayfs, a mount_program is required:
-backing file system is unsupported for this graph driver` — buildah
-evaluated an overlayfs-backed store root in those two pods, even though the
-emptyDir (raw XFS, v7 fingerprint) was in the template that nuc's pod
-demonstrably used in the same run. Mechanism unresolved: per-pod mount
-variance vs action-specific store-path resolution are both open — note the
-previous run passed the same action on an overlay-backed pod rootfs with no
-mount_program, which complicates both explanations. Attempt 2 (rerun of the
-failed legs, identical template, fresh pods): **all six jobs SUCCESS** —
-three images + three cleanup jobs. Per-pod variance confirmed; mechanism
+pod demonstrably used in the same run. Attempt 2 (`rerun --failed`: kinoite + north rebuilt on fresh pods; nuc's attempt-1 success replayed): run conclusion **SUCCESS**. Per-pod variance confirmed; mechanism
 never identified. User decision: revert the emptyDir and land the deterministic
 fix in the build instead. EmptyDir reverted (homelab `1930456`, HelmRelease
 v4, ARS bare again); copy-up block ported into `k3s.sh` (arc-probe);
