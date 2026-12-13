@@ -28,8 +28,11 @@ Overlayfs does not support renaming a directory whose source and destination
 resolve across layers. libsemanage's copy fallback exists for exactly this
 (upstream: SELinuxProject/selinux#343, RHBZ 2068085, spinics selinux
 msg39392). Under **nested overlay** (buildah's overlay inside the pod's
-containerd-overlayfs rootfs) the fallback produces a corrupted store state;
-on a regular filesystem it produces a consistent one. Cross-reference:
+containerd-overlayfs rootfs) the fallback trips over the stale `tmp`/`previous`
+directories its own failed commit leaves behind (ENOTEMPTY) and the sandbox
+ends inconsistent; nuc-verify 49044440392 refined this — with that debris
+cleared, even on nested overlay the fallback produces *consistent* state
+(EXDEV still fires; `semodule -i` succeeds). Cross-reference:
 tuna-os/tunaOS#1725 documents the identical chain for NVIDIA overlay builds
 and ships a bats-tested copy-up fix (commit 507f510e + refinement 8686a192).
 
@@ -46,6 +49,7 @@ and ships a bats-tested copy-up fix (commit 507f510e + refinement 8686a192).
 | 49036723526 | A5 mkdirprev + copyup (python apply) | mkdirprev dead: EXDEV hits the *source* `active`; copyup never ran (apply FAILED, traceback in Forbidden log channel) |
 | 49036957530 | A6 copyup (awk+heredoc insertion, validated locally) | dead: EXDEV warning persists (rc=126); overlay copy-up/redirect state survives the mv round trip |
 | 49037362112 | **A7 emptyDir-backed store, plain nuc build** | **rc=0, `Checks passed: 14`, `semodule_failed=0`** (EXDEV warning still fires once — inherent — but the fallback state is consistent, so `semodule -i` succeeds) |
+| 49044440392 | **nuc-verify: copy-up block on the reverted (bare) template** | **rc=0, `Checks passed: 14`, `semodule -l` reached** (k3s_device_plugin present); `exdev=2` — the renames are *not* intra-layer after the copy-up; the debris-clearing is what makes the fallback consistent. `semodule_failed=1` = the %post scriptlet's tolerated internal noise (it never killed a build) |
 
 Fingerprint (A7): store on `/dev/nvme0n1p3 ... type xfs` (emptyDir, raw XFS),
 not overlay. A5/A6 also killed: storage-driver knobs (A3/A4), vfs (subuid
@@ -82,7 +86,15 @@ EXDEV warning still prints once (inherent to cross-layer rename); what
 matters is that its broken fallback state is discarded. Driver-agnostic, no
 infra dependency. Lands in `build_files/profiles/nuc/k3s.sh`; verification =
 arc-spike `nuc-verify` job (bare `buildah bud`, production invocation shape)
-on the reverted template — run 49044440392.
+on the reverted template — run 49044440392, **green**: rc=0, `Checks passed:
+14`, `semodule -l` reached. The EXDEV warnings still print twice (`exdev=2`:
+once in the %post, once in the explicit `semodule -i` commit cycle) — the
+renames are NOT intra-layer after the copy-up; what the block actually does
+is clear the stale `tmp`/`previous` debris so libsemanage's fallback lands on
+clean targets and produces consistent state. The one `semodule: Failed!`
+(`semodule_failed=1`) is the %post scriptlet's tolerated internal noise —
+the explicit `semodule -i` is what killed every failing build, and it now
+passes (rc=0 under `set -e` proves it).
 
 ## Sizing data (openspec task 3.1)
 
@@ -124,10 +136,10 @@ fix in the build instead. EmptyDir reverted (homelab `1930456`, HelmRelease
 v4, ARS bare again); copy-up block ported into `k3s.sh` (arc-probe);
 `nuc-verify` probe running as 49044440392.
 
-**Known window**: from the revert until the k3s.sh patch lands on main, any
-production run's nuc leg fails at semodule (no emptyDir, no copy-up). The
-10:05 UTC nightly is unaffected — the patch lands well before it. Do not
-push kinoite main into the window.
+**Known window (closed)**: from the revert until the k3s.sh patch landed on
+main, any production run's nuc leg failed at semodule (no emptyDir, no
+copy-up). Patch landed `2b0ccab`; final all-ARC verification run
+`49044911281` in flight at time of writing.
 
 `Maximize build space` is gated off for all three legs
 (`maximize_space: false`).
