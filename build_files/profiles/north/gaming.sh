@@ -24,20 +24,26 @@ add_copr bazzite-org-bazzite bazzite-org/bazzite E4DB8E8133162B62768D15E7B23E39E
 install_pkgs umu-launcher
 
 ### Proton-GE
-# sha512 comes from the release's own .sha512sum — bump version and hash
-# together. Steam merges ~/.steam/root/compatibilitytools.d, so ProtonUp-Qt
-# still works for newer builds without a rebuild.
-GE_VERSION="GE-Proton11-3"
-GE_SHA512="528ae7831f909c0a4fff5d83889ac6dab3c9706746cd148f05f3064ac042763853d68277e2a815f18f16c17285d5d128864a03c563956c0dce30bafcd16aa77c"
+# Version, hash and URL live in ge-proton.env. A tarball the build workflow
+# prefetched into build_files/downloads/ is used when present; otherwise it is
+# downloaded here. Either way it must match the pinned sha512. Steam merges
+# ~/.steam/root/compatibilitytools.d, so ProtonUp-Qt still works for newer
+# builds without a rebuild.
+. "$(dirname "$0")/ge-proton.env"
+GE_PREFETCHED="$(dirname "$0")/../../downloads/${GE_VERSION}.tar.gz"
 
-curl -fsSL --retry 6 --retry-delay 5 --retry-all-errors --connect-timeout 15 --max-time 600 \
-    -o /tmp/ge-proton.tar.gz \
-    "https://github.com/GloriousEggroll/proton-ge-custom/releases/download/${GE_VERSION}/${GE_VERSION}.tar.gz"
+if [ -f "$GE_PREFETCHED" ]; then
+    GE_TARBALL="$GE_PREFETCHED"
+else
+    GE_TARBALL=/tmp/ge-proton.tar.gz
+    curl -fsSL --retry 6 --retry-delay 5 --retry-all-errors --connect-timeout 15 --max-time 600 \
+        -o "$GE_TARBALL" "$GE_URL"
+fi
 
-echo "${GE_SHA512}  /tmp/ge-proton.tar.gz" | sha512sum -c -
+echo "${GE_SHA512}  ${GE_TARBALL}" | sha512sum -c -
 
 mkdir -p /usr/share/steam/compatibilitytools.d
-tar -xf /tmp/ge-proton.tar.gz -C /usr/share/steam/compatibilitytools.d/
+tar -xf "$GE_TARBALL" -C /usr/share/steam/compatibilitytools.d/
 rm -f /tmp/ge-proton.tar.gz
 
 test -d "/usr/share/steam/compatibilitytools.d/${GE_VERSION}" || {

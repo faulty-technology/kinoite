@@ -84,6 +84,7 @@ jobs:
         id: date
         run: |
           echo "date=$(date -u +%Y\-%m\-%d\T%H\:%M\:%S\Z)" >> $GITHUB_OUTPUT
+          echo "day=$(date -u +%Y-%m-%d)" >> $GITHUB_OUTPUT
 
       - name: Image Metadata
         uses: docker/metadata-action@v6
@@ -123,6 +124,43 @@ jobs:
             echo "::error::buildah store is not on a real filesystem with kernel overlay; refusing to build"
             exit 1
           fi
+
+      # GE-Proton is a large GitHub release download for north. Fetch it on the
+      # runner through the Actions cache and leave it in build_files/downloads/,
+      # which gaming.sh reads through the ctx stage before falling back to its
+      # own download. The cache key carries the sha512, so a version bump is a
+      # new entry; a tarball that fails the hash is never saved.
+      - name: Read GE-Proton pin
+        id: ge
+        if: matrix.profile == 'north'
+        run: |
+          . build_files/profiles/north/ge-proton.env
+          {
+            echo "version=$GE_VERSION"
+            echo "sha512=$GE_SHA512"
+            echo "url=$GE_URL"
+            echo "path=build_files/downloads/$GE_VERSION.tar.gz"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Restore GE-Proton from cache
+        id: ge_cache
+        if: matrix.profile == 'north'
+        uses: actions/cache@v6
+        with:
+          path: ${{ steps.ge.outputs.path }}
+          key: ge-proton-${{ steps.ge.outputs.version }}-${{ steps.ge.outputs.sha512 }}
+
+      - name: Fetch GE-Proton
+        if: matrix.profile == 'north' && steps.ge_cache.outputs.cache-hit != 'true'
+        env:
+          GE_PATH: ${{ steps.ge.outputs.path }}
+          GE_URL: ${{ steps.ge.outputs.url }}
+          GE_SHA512: ${{ steps.ge.outputs.sha512 }}
+        run: |
+          mkdir -p "$(dirname "$GE_PATH")"
+          curl -fsSL --retry 6 --retry-delay 5 --retry-all-errors --connect-timeout 15 --max-time 600 \
+            -o "$GE_PATH" "$GE_URL"
+          echo "$GE_SHA512  $GE_PATH" | sha512sum -c - || { rm -f "$GE_PATH"; exit 1; }
 
       - name: Build Image
         id: build_image
@@ -266,9 +304,24 @@ jobs:
           gh api --method POST /repos/${{ github.repository }}/dependency-graph/snapshots \
             --input dependency-snapshot.json
 
+      # Grype's vulnerability DB is rebuilt daily, so it is cached under the UTC
+      # day and restored from the newest earlier day on a miss. grype checks the
+      # restored DB and downloads only when a newer one is published; a miss
+      # saves the result under today's key when the job ends. scan-action's own
+      # cache-db is not used: its key is fixed per grype version, and cache
+      # entries cannot be overwritten, so it would keep restoring a stale DB.
+      - name: Restore Grype DB from cache
+        uses: actions/cache@v6
+        with:
+          path: ${{ runner.temp }}/grype-db
+          key: grype-db-${{ steps.date.outputs.day }}
+          restore-keys: grype-db-
+
       - name: Scan additive SBOM with Grype
         uses: anchore/scan-action@v7
         id: scan
+        env:
+          GRYPE_DB_CACHE_DIR: ${{ runner.temp }}/grype-db
         with:
           sbom: sbom-additive.spdx.json
           fail-build: false

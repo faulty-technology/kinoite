@@ -8,6 +8,10 @@ doc gets its family `index.md` line and a bullet here (see
 
 - **Build change**: `build_files/profiles/north/radiance.sh` moves `radiance-iq8` from radiance
   2.2.0 to 2.9.0 (`IMAGE3`) and drops `IMAGE2`, which nothing else used.
+- **Build change**: `.github/workflows/build.yml` restores GE-Proton (north) and Grype's
+  vulnerability DB from the Actions cache; the GE-Proton pin moves to
+  `build_files/profiles/north/ge-proton.env`, and `gaming.sh` uses the prefetched tarball when
+  present.
 
 ## 2026-12-13
 
