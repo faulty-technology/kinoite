@@ -1,7 +1,7 @@
 ---
 type: How-To
 title: "kinoite-north: radiance Qwen3.8-27B MXFP4 (rootless Quadlet)"
-description: "Rootless Quadlet serving Qwen3.8-27B at MXFP4 with a merged DFlash2 drafter via StillDeadcode's radiance engine (C++/HIP, no vLLM): TP=2, up to 8 sequences, 262k context; the model is AMD's Quark/AWQ post-training quantization of the released model. Five alternates serve the same port and model id: radiance-fp8 (27B FP8), radiance-flash (Qwen3.8 Flash Next, the 177B MoE, 200k context), radiance-flash2 (Flash Next as IQR-V4 on radiance 2.9.0), radiance-iq8 (27B as IQ8R on radiance 2.2.0) and radiance-qwen4 (Qwen4-35B-A3B as IQ8R on radiance 2.9.0). Ships at /etc/containers/systemd/users/radiance{,-fp8,-flash,-flash2,-iq8,-qwen4}.container, not enabled."
+description: "Rootless Quadlet serving Qwen3.8-27B at MXFP4 with a merged DFlash2 drafter via StillDeadcode's radiance engine (C++/HIP, no vLLM): TP=2, up to 8 sequences, 262k context; the model is AMD's Quark/AWQ post-training quantization of the released model. Five alternates serve the same port and model id: radiance-fp8 (27B FP8), radiance-flash (Qwen3.8 Flash Next, the 177B MoE, 200k context), radiance-flash2 (Flash Next as IQR-V4 on radiance 2.9.0), radiance-iq8 (27B as IQ8R on radiance 2.9.0) and radiance-qwen4 (Qwen4-35B-A3B as IQ8R on radiance 2.9.0). Ships at /etc/containers/systemd/users/radiance{,-fp8,-flash,-flash2,-iq8,-qwen4}.container, not enabled."
 ---
 
 # kinoite-north: radiance Qwen3.8-27B MXFP4 (rootless Quadlet)
@@ -172,7 +172,7 @@ files, so this unit has its own image and file.
 - **Thinking, sampling and the API are the same** as `radiance` above, except
   that 2.x answers only to the model id `Qwen3.8`; 1.17.0 accepts any name.
 
-**`radiance-iq8`**: the 27B on radiance 2.2.0, as
+**`radiance-iq8`**: the 27B on radiance 2.9.0, as
 `qwen3.8-27b-iq8r-dflash.rad`: a rotated int8 trunk with an int8 DFlash2
 drafter. It is the 2.x counterpart of `radiance-fp8`, which 2.x cannot load.
 - **The first start downloads 31 GB.**

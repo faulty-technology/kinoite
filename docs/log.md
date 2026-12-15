@@ -4,6 +4,11 @@ Newest first. One bullet per change to the bundle's structure or metadata; a new
 doc gets its family `index.md` line and a bullet here (see
 [how-to/maintain-okf-bundle](how-to/maintain-okf-bundle.md)).
 
+## 2026-12-14
+
+- **Build change**: `build_files/profiles/north/radiance.sh` moves `radiance-iq8` from radiance
+  2.2.0 to 2.9.0 (`IMAGE3`) and drops `IMAGE2`, which nothing else used.
+
 ## 2026-12-13
 
 - **Build change**: `.github/workflows/build.yml` refuses to build unless buildah's store is on a

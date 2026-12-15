@@ -10,7 +10,7 @@ set -ouex pipefail
 #   radiance-fp8     27B FP8 with the same drafter. Engine 1.17.0.
 #   radiance-flash   Flash Next, the 177B MoE: 4-bit experts, int8 trunk, MTP drafting. Engine 1.17.0.
 #   radiance-flash2  Flash Next as IQR-V4 on engine 2.9.0; 2.x refuses the 1.17.0 units' files.
-#   radiance-iq8     27B as IQ8R, a rotated int8 trunk with an int8 DFlash2 drafter. Engine 2.2.0.
+#   radiance-iq8     27B as IQ8R, a rotated int8 trunk with an int8 DFlash2 drafter. Engine 2.9.0.
 #   radiance-qwen4   Qwen4-35B-A3B, a MoE, as IQ8R with a merged DFlash2 drafter. Engine 2.9.0.
 # They conflict, so starting one stops the others. 1.17.0 takes its settings as flags; 2.x reads
 # one YAML file, written to /etc/radiance/<unit>.yaml and mounted where the engine is told to read
@@ -20,7 +20,6 @@ set -ouex pipefail
 command -v podman >/dev/null || { echo "radiance.sh: missing podman" >&2; exit 1; }
 
 IMAGE=docker.io/stilldeadcode/radiance@sha256:c2acbaa373c89272ec47a22befa1cf04d2ddf1de51c2baf534f5273e517f7100
-IMAGE2=docker.io/stilldeadcode/radiance@sha256:a70008971617b615ab01cca61d856003160b52c1d73866b0b88420af634cefa2
 IMAGE3=docker.io/stilldeadcode/radiance@sha256:cd312e7a25a0b4f2d1e7a56c3a456d9eab5ba96baf088077af081227213c58ca
 
 ### 1. Host-side prepare
@@ -261,7 +260,7 @@ write_unit radiance-flash 'Qwen3.8 Flash-Next' "$IMAGE" qwen3.8-next-flash-fp8-i
 write_unit radiance-flash2 'Qwen3.8 Flash-Next-IQR-V4' "$IMAGE3" qwen3.8-next-flash-iqr-v4 \
     679c943216e5a33da5f458b5da378586219e874b \
     25aff8c950f4b823bc8b77c8184ed48827cb47058ffce08ae2c83b12e021fea0 "122 GB" "$FLASH2"
-write_unit radiance-iq8 'Qwen3.8 27B-IQ8R' "$IMAGE2" qwen3.8-27b-iq8r-dflash \
+write_unit radiance-iq8 'Qwen3.8 27B-IQ8R' "$IMAGE3" qwen3.8-27b-iq8r-dflash \
     c127a34140e4cbc5c7c1a1925810f323b3f10920 \
     9388f4c0d1a050b1254f5a9c0e47b7fbf753248792a29b5072f9698957badfcc "31 GB" "$DENSE2"
 write_unit radiance-qwen4 Qwen4-35B-A3B-IQ8R "$IMAGE3" qwen4-35b-a3b-iq8r-rtn \
