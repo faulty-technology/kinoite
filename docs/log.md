@@ -6,6 +6,10 @@ doc gets its family `index.md` line and a bullet here (see
 
 ## 2026-12-21
 
+- **New run**: [runs/2026-12-21-radiance-2120-nano-speed.md](runs/2026-12-21-radiance-2120-nano-speed.md) —
+  radeng speed sections on 2.12.0 for radiance-nano, radiance-flash2 and radiance-qwen4: nano
+  prefills about 1.6× flash2 and decodes 216–235 tok/s flat to 128K, and ignores
+  `enable_thinking: false`.
 - **New decision**: [decisions/2026-12-21-one-radiance-engine-pin.md](decisions/2026-12-21-one-radiance-engine-pin.md) —
   every radiance unit runs one pinned engine, 2.12.0; the three 1.17.0 units (`radiance`,
   `radiance-fp8`, `radiance-flash`) are retired and `radiance-nano` (NemoChonk-Nano-95B-A7B) is

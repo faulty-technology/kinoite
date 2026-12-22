@@ -89,8 +89,13 @@ itself is unmeasured here; the three carried-over units load on it.
   unmeasured.
 - `radiance-nano`: NemoChonk-Nano-95B-A7B (Mistral 5 Nano) as IQ8R with native
   MXFP4 experts and an MTP draft head, model id `NemoChonk-Nano-95B-A7B`, with
-  its model card's two-card settings unchanged (1M window, native FP8 KV). It has
-  never been started here.
+  its model card's two-card settings unchanged (1M window, native FP8 KV). Its
+  first speed run, against flash2 and qwen4 on 2.12.0
+  [runs/2026-12-21-radiance-2120-nano-speed.md]:
+  - Prefill is about 1.6× flash2's.
+  - Decode holds 216–235 tok/s to 128K, about 20% under both Qwen units to 64K.
+  - Its pool holds one 1M session.
+  - It reasons even when `enable_thinking: false` is sent.
 
 The KV pool still has to stay big: it is the prefix cache that holds a
 session's conversations [decisions/2026-09-25-radiance-back-to-full-cards.md].
@@ -192,14 +197,18 @@ disabled.
       straight from one unit to another raced: `Conflicts=` alone let qwen4 start
       while iq8 still held the cards, and qwen4 failed out of memory until its
       restart. The units now also carry `After=`, which orders the stop first.
-- [ ] **2.12.0 is unmeasured on every unit.** The last numbers are 2.1.0
-      (flash2, iq8) and 2.6.0 (qwen4). Upstream claims ~16.5% faster 32K/64K
+- [ ] **2.12.0 is measured for speed only, and not on iq8.** flash2 and qwen4
+      have radeng speed numbers on 2.12.0
+      [runs/2026-12-21-radiance-2120-nano-speed.md]; their quality numbers are
+      from 2.1.0 (flash2, iq8) and 2.6.0 (qwen4). Upstream claims ~16.5% faster 32K/64K
       prefill and ~6% faster single-stream decode on Qwen4 35B-A3B IQ8R from
       2.10.1. That is unverified here. Judge flash2 by real use first.
-- [ ] **`radiance-nano` is untried.** Load, pool size, speed and quality are all
-      unknown, and so are how its effort levels map and whether images work
-      through the API. Its 1M window is the model card's. pi compacts near its
-      own context entry, so size that entry before judging it at depth.
+- [ ] **`radiance-nano` is benched for speed only.** Quality and code are
+      unmeasured, and so is how to turn its thinking off: it ignores
+      `enable_thinking: false` [runs/2026-12-21-radiance-2120-nano-speed.md].
+      Whether images work through the API is unchecked. Its 1M window is the
+      model card's. pi compacts near its own context entry, so size that entry
+      before judging it at depth.
 - [ ] **Whether `preserve_thinking: false` limits Flash's made-up opening
       past 100K.** Flash Next sometimes writes a stock opening into its
       reasoning: "the user hasn't asked anything, the last message was just

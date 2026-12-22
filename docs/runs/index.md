@@ -67,3 +67,4 @@
 - [2026-12-12-arc-kinoite-probe](2026-12-12-arc-kinoite-probe.md)
 - [2026-12-12-arc-nuc-semodule-overlayfs](2026-12-12-arc-nuc-semodule-overlayfs.md)
 - [2026-12-13-arc-fuse-overlayfs-corruption](2026-12-13-arc-fuse-overlayfs-corruption.md)
+- [2026-12-21-radiance-2120-nano-speed](2026-12-21-radiance-2120-nano-speed.md)

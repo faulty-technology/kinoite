@@ -128,8 +128,13 @@ file's repo names it Mistral 5 Nano.
   Drafting proposes up to 7 tokens with adaptive depth.
 - **Memory:** routed experts are tiered between VRAM and a 6 GiB pinned host
   pool. The vision tower and the token embedding are kept in host RAM.
-- **Not measured here.** Nothing about its speed, pool size or quality on this
-  box has been run.
+- **Pool:** one full-length (1M-token) session. Shorter sessions share it.
+- **It reasons even with thinking off.** `enable_thinking: false` is ignored;
+  a short reply still spends tokens on reasoning first.
+- **Measured on 2.12.0:** prefill about 11,100–12,100 tok/s, about 1.6× flash2;
+  decode 216–235 tok/s from 8K to 128K, about 20% under flash2 and qwen4 to
+  64K (docs/runs/2026-12-21-radiance-2120-nano-speed.md). Quality and code are
+  not measured here.
 - **The model has a vision tower.** Whether images work through this API is
   unchecked.
 
