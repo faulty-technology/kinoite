@@ -4,6 +4,15 @@ Newest first. One bullet per change to the bundle's structure or metadata; a new
 doc gets its family `index.md` line and a bullet here (see
 [how-to/maintain-okf-bundle](how-to/maintain-okf-bundle.md)).
 
+## 2026-12-21
+
+- **New decision**: [decisions/2026-12-21-one-radiance-engine-pin.md](decisions/2026-12-21-one-radiance-engine-pin.md) —
+  every radiance unit runs one pinned engine, 2.12.0; the three 1.17.0 units (`radiance`,
+  `radiance-fp8`, `radiance-flash`) are retired and `radiance-nano` (NemoChonk-Nano-95B-A7B) is
+  added. `build_files/profiles/north/radiance.sh`, the suspend hook's unit lists in
+  `services-north.sh`, [how-to/radiance.md](how-to/radiance.md), the overview and the README's
+  stack table follow.
+
 ## 2026-12-14
 
 - **Build change**: `build_files/profiles/north/radiance.sh` moves `radiance-iq8` from radiance

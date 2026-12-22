@@ -22,3 +22,4 @@
 - [2026-11-14-north-host-metrics-alloy-unix-exporter](2026-11-14-north-host-metrics-alloy-unix-exporter.md)
 - [2026-11-14-north-telemetry-alloy-otlp](2026-11-14-north-telemetry-alloy-otlp.md)
 - [2026-11-14-nuc-journal-alloy-quadlet](2026-11-14-nuc-journal-alloy-quadlet.md)
+- [2026-12-21-one-radiance-engine-pin](2026-12-21-one-radiance-engine-pin.md)

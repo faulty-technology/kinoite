@@ -38,7 +38,7 @@ wants most of both cards.
     lemonade    :13305   llama.cpp GGUF, the decode path
     vLLM        :8000    + Open WebUI :3000, the OpenAI surface
     LLaMA-Factory :7860  + Jupyter :8889, the only one that trains
-    radiance    :8005    the radiance engine: Qwen3.8 27B or Flash Next, or Qwen4-35B-A3B
+    radiance    :8005    the radiance engine: Flash Next, Qwen3.8 27B, Qwen4-35B-A3B or NemoChonk-Nano
 
 lemonade ships Q6_K seeds with MTP and `-sm tensor` on the seven Qwen3.8-27B
 recipes (four stock Unsloth, three DavidAU `-Turbo` uncensored fine-tune), plus
@@ -62,65 +62,39 @@ The client now points at radiance and caps at 4, so pointing it back at
 lemonade needs the cap back at 1.
 vLLM ships FP8, MTP k=4, prefix caching on, strict tool calling off.
 
-radiance ships StillDeadcode's standalone radiance engine 1.17.0, on trial since
-2026-10-18 [decisions/2026-10-18-radiance-engine-over-vllm-radiance.md]. It
-serves the same AMD Quark MXFP4 weights as the patched-vLLM stack it replaced
-(vllm-radiance `dfdfa38`), at TP2, 262,144 tokens, 8 sequences, fp8 KV, with
-`--checkpoint-slots auto` and an 8 GiB host prefix-cache tier. Against the old
-stack in one window [runs/2026-10-18-radiance-engine-181.md]:
-- Cold prefill is 17–24% slower at every depth, the same as on 1.3.0.
-- Decode after a prefix hit is 4–23% faster.
-- Follow-up turns keep DFlash2 drafting with stock settings, at 104–249 tok/s.
-  1.3.0's 8-slot default dropped them to 50–78
-  [runs/2026-10-08-radiance-engine-v1-vs-vllm-radiance.md].
-- Quality is equal: GSM8K at 150K was 478 against 480 of 500.
-- It starts in about 20 s.
+radiance is StillDeadcode's standalone radiance engine, which replaced the
+patched-vLLM stack on 2026-10-18
+[decisions/2026-10-18-radiance-engine-over-vllm-radiance.md]. Four units serve
+:8005, one at a time, all on one pinned engine, radiance 2.12.0. A model that
+needs a newer engine moves them all
+[decisions/2026-12-21-one-radiance-engine-pin.md]. That decision also retired the
+three engine-1.17.0 units (27B MXFP4, 27B FP8, and Flash Next FP8/IQ4R). 2.12.0
+itself is unmeasured here, and whether it loads the three carried-over files is
+unverified until each unit starts once.
 
-1.17.0 against those 1.8.1 numbers, at a 235 W cap against 250 W
-[runs/2026-11-07-radiance-1170-fp8-vs-mxfp4.md]:
-- Cold prefill is 3–11% faster.
-- Decode after a hit is 1–22% faster, and short-prompt decode 4–10% faster.
-- GSM8K at 150K is 480 against 478 of 500, with 99.2% agreement.
-- The KV pool holds 1,375,232 tokens, which is 5.2 full-length sessions.
+- `radiance-flash2`: Qwen3.8 Flash Next as IQR-V4, model id `Qwen3.8`, 200K.
+  It is the one in daily use. On 2.1.0 it was level on code with the 1.17.0 Flash
+  build and decoded about 1.8× faster per stream in real use
+  [runs/2026-11-19-radiance-210-flash-iqr-code.md].
+- `radiance-iq8`: the 27B as IQ8R, model id `Qwen3.8`, 262,144 tokens. On 2.1.0
+  it decoded 20–38% slower than the retired 1.17.0 MXFP4 unit, with GSM8K level
+  [runs/2026-11-18-radiance-210-iqr-vs-1170-mxfp4.md].
+- `radiance-qwen4`: Qwen4-35B-A3B (IQ8R with a DFlash2 drafter), model id
+  `Qwen4-35B-A3B`, 300K. It sets no default effort, so its template's own
+  `high` applies, and it maps `medium` to `high`. Reading the n-gram table from
+  disk is as fast as pinning it [runs/2026-12-04-radiance-250-qwen4-trial.md].
+  A short trial on 2.6.0 measured 162–351 tok/s single-stream, about 335 tok/s
+  combined over four streams and a 2.08M-token KV pool at int8 KV
+  [runs/2026-12-06-radiance-260-qwen4.md]. It now runs a bf16 KV cache, set
+  explicitly, which roughly halves the pool; its size and speed there are
+  unmeasured.
+- `radiance-nano`: NemoChonk-Nano-95B-A7B (Mistral 5 Nano) as IQ8R with native
+  MXFP4 experts and an MTP draft head, model id `NemoChonk-Nano-95B-A7B`, with
+  its model card's two-card settings unchanged (1M window, native FP8 KV). It has
+  never been started here.
 
-The pool still has to stay big: it is the prefix cache that holds a session's
-conversations [decisions/2026-09-25-radiance-back-to-full-cards.md].
-
-`radiance-fp8` is a second unit with the same engine, flags, port and model id,
-serving StillDeadcode's FP8 build (`qwen3.8-27b-fp8.rad`, 31 GB) for a quality
-A/B. The units conflict. Against MXFP4 on 1.17.0, in one window:
-- Decode after a hit is 17–36% slower, and short-prompt decode 28–38% slower.
-  Prefill is 2–5% slower.
-- The KV pool is 1,025,408 tokens.
-- GSM8K at 150K is 477 against 480 of 500, p = 0.581
-  [runs/2026-11-07-radiance-1170-fp8-vs-mxfp4.md].
-- On code with thinking on, the two score the same. Aider Polyglot after two
-  tries is 67.6% against 66.2%, and LiveCodeBench pass@1 is 66.0% against
-  64.2%. FP8's Polyglot first try is better, 29.8% against 22.2% (p = 0.008),
-  and its LiveCodeBench run took 2 h 42 min against 1 h 52 min
-  [runs/2026-11-07-radiance-1170-code-fp8-vs-mxfp4.md].
-
-`radiance-flash` is a third unit on the same engine, port and model id, serving
-Qwen3.8 Flash Next from StillDeadcode's 122 GB `.rad` with its model card's
-flags. Against
-both 27B builds on 1.17.0 [runs/2026-11-08-radiance-1170-flash-next.md]:
-- It writes better code: Aider Polyglot 87.6% against 66–68% after two tries,
-  and LiveCodeBench 68.6% against 64–66%, all of that gap on hard problems.
-- Single-stream decode is level with MXFP4 at 190–202 tok/s from 8K to 128K, and
-  prefill is 1.4–2.1× faster.
-- With 3–9 long decodes at once each stream drops to 50–60 tok/s, about half
-  MXFP4's combined throughput.
-- It serves 200K, and pins 12 GiB of host RAM for experts.
-
-`radiance-qwen4` serves Qwen4-35B-A3B (IQ8R with a DFlash2 drafter) on radiance
-2.9.0, on the same port under its own model id, `Qwen4-35B-A3B`. It sets no default effort, so its template's own
-`high` applies, and it maps `medium` to `high`. Reading the n-gram table from disk is as fast
-as pinning it [runs/2026-12-04-radiance-250-qwen4-trial.md]. A short trial on 2026-12-06
-measured 162–351 tok/s single-stream, about 335 tok/s combined over four streams and a
-2.08M-token KV pool at int8 KV; a decode step takes 25% longer than on 2.5.0, which is the price of 2.6.0's
-fix for greedy output under drafting [runs/2026-12-06-radiance-260-qwen4.md]. 2.9.0 is
-unmeasured here. The unit now runs a bf16 KV cache rather than the card's int8, which roughly
-halves the pool; its size and speed there are unmeasured.
+The KV pool still has to stay big: it is the prefix cache that holds a
+session's conversations [decisions/2026-09-25-radiance-back-to-full-cards.md].
 
 north's local `/etc/kinoite/gpu-tune.conf` sets `POWER_CAP_W=235` and a
 `FAN_CURVE`, overriding the shipped defaults; both 11-07 runs were at 235 W.
@@ -214,40 +188,21 @@ disabled.
 
 ### radiance — `radiance.sh`
 
-- [ ] **The engine switch is a trial, judged by real use.** No real-use
-      measurement backs it yet. The bench opens every section with a cold
-      prompt, which favours the old stack, and real use is mostly prefix hits
-      [runs/2026-10-18-radiance-engine-181.md]. Check the engine's own
-      `/metrics` after a few sessions: the prefix hit rate,
-      `radiance:prefix_hit_cut_tokens_total`, and checkpoint
-      `store_full` evictions. `auto` holds the snapshot store to 50 slots on
-      this box's 59 GiB, below the 64 that fixed turns on 10-08. Revert the
-      commit if it feels worse.
-- [ ] **Which model is the default: Flash Next, FP8 or MXFP4.** Flash Next
-      wins on code by a wide margin and matches single-stream speed. On 1.17.0
-      it halves throughput under parallel subagents and needs host RAM
-      [runs/2026-11-08-radiance-1170-flash-next.md]; on 2.1.0 multi-stream
-      decode is about 1.6× faster and more host RAM stays free
-      [runs/2026-11-19-radiance-210-flash-iqr-code.md]. FP8 and MXFP4 are level on
-      code [runs/2026-11-07-radiance-1170-code-fp8-vs-mxfp4.md]. Judge by real
-      agentic sessions. `radiance-flash` ships the model card's flags; untried
-      are `--tp-wire exact`, a prefix-cache host tier and `--expert-pin-top`.
-- [ ] **Whether `radiance-flash2` replaces `radiance-flash`.** Flash IQR-V4
-      ships on 2.9.0 beside the 1.17.0 units, and all six conflict, so either
-      Flash can be switched to. 2.2.0 and 2.9.0 are unmeasured here; upstream's
-      2.2.0 notes claim 8–11% faster decode steps for this file at TP 2 on two R9700s. On
-      2.1.0, on code it was level with 1.17.0 Flash:
-      Polyglot 85.8% against 87.6% (p = 0.48), LiveCodeBench 72.1% against
-      68.6% (p = 0.10). It decodes faster: in real use about 1.8× per stream and
-      about 2× with two or more requests running, with mean request time 13.8 s
-      against 21.3 s. Time to first token is 2.38 s against 1.96 s, and its KV
-      pool is 387,428 tokens, about a third of 1.17.0's
-      [runs/2026-11-19-radiance-210-flash-iqr-code.md]. On the 27B, 2.1.0's IQR
-      files were slower than 1.17.0 MXFP4 and level on GSM8K
-      [runs/2026-11-18-radiance-210-iqr-vs-1170-mxfp4.md]. Each code arm ran
-      once; GSM8K and code at depth are unmeasured on flash2.
+- [ ] **Start each unit once on 2.12.0.** The changelog for 2.9.0 through
+      2.12.0 says nothing about `.rad` compatibility
+      [decisions/2026-12-21-one-radiance-engine-pin.md]. A unit that fails to
+      load needs its file re-fetched at a newer revision, or the pin held back.
+      Check `journalctl --user -u <unit>` for the `kv:` line and a clean load.
+- [ ] **2.12.0 is unmeasured on every unit.** The last numbers are 2.1.0
+      (flash2, iq8) and 2.6.0 (qwen4). Upstream claims ~16.5% faster 32K/64K
+      prefill and ~6% faster single-stream decode on Qwen4 35B-A3B IQ8R from
+      2.10.1. That is unverified here. Judge flash2 by real use first.
+- [ ] **`radiance-nano` is untried.** Load, pool size, speed and quality are all
+      unknown, and so are how its effort levels map and whether images work
+      through the API. Its 1M window is the model card's. pi compacts near its
+      own context entry, so size that entry before judging it at depth.
 - [ ] **Whether `preserve_thinking: false` limits Flash's made-up opening
-      past 100K.** Both Flash units sometimes write a stock opening into their
+      past 100K.** Flash Next sometimes writes a stock opening into its
       reasoning: "the user hasn't asked anything, the last message was just
       system instructions". The text appears in none of pi's messages, and it
       almost always comes right after an ordinary tool result. It shows up from
