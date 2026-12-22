@@ -129,14 +129,16 @@ file's repo names it Mistral 5 Nano.
 - **Memory:** routed experts are tiered between VRAM and a 6 GiB pinned host
   pool. The vision tower and the token embedding are kept in host RAM.
 - **Pool:** one full-length (1M-token) session. Shorter sessions share it.
-- **It reasons even with thinking off.** `enable_thinking: false` is ignored;
-  a short reply still spends tokens on reasoning first.
+- **Its reasoning has no off switch.** The template takes `reasoning_effort`
+  `low`, `high` or `max`, and defaults to `high`. `enable_thinking: false`,
+  `none` and `minimal` all arrive as `low`, so a short reply still spends tokens
+  on reasoning first.
 - **Measured on 2.12.0:** prefill about 11,100–12,100 tok/s, about 1.6× flash2;
   decode 216–235 tok/s from 8K to 128K, about 20% under flash2 and qwen4 to
   64K (docs/runs/2026-12-21-radiance-2120-nano-speed.md). Quality and code are
   not measured here.
-- **The model has a vision tower.** Whether images work through this API is
-  unchecked.
+- **It takes images.** Send them as `image_url` parts; the vision tower runs
+  from host RAM.
 
 ## Thinking, and what clients may send
 
@@ -154,7 +156,7 @@ HTTP 400, which names the levels it accepts. Reasoning text arrives in
 | ------------------------------ | ----------------------- | ------------------------ | ---------------------------------------- |
 | `radiance-flash2`, `radiance-iq8` | `low`, `medium`, `xhigh` | `medium` (the unit's)    | `high`, `max` → `xhigh`; `minimal` → `low` |
 | `radiance-qwen4`               | `low`, `high`, `xhigh`  | `high` (the template's)  | `medium` → `high`; `max` → `xhigh`; `minimal` → `low` |
-| `radiance-nano`                | the model's own         | the model's own          | none                                     |
+| `radiance-nano`                | `low`, `high`, `max`    | `high` (the template's)  | thinking off → `low`; no true off        |
 
 `none` works only at the top level.
 `"chat_template_kwargs": {"reasoning_effort": "none"}` is refused with HTTP 400.

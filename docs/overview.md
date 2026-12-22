@@ -72,14 +72,14 @@ three engine-1.17.0 units (27B MXFP4, 27B FP8, and Flash Next FP8/IQ4R). 2.12.0
 itself is unmeasured here; the three carried-over units load on it.
 
 - `radiance-flash2`: Qwen3.8 Flash Next as IQR-V4, model id `Qwen3.8`, 200K.
-  It is the one in daily use. On 2.1.0 it was level on code with the 1.17.0 Flash
+  On 2.1.0 it was level on code with the 1.17.0 Flash
   build and decoded about 1.8× faster per stream in real use
   [runs/2026-11-19-radiance-210-flash-iqr-code.md].
 - `radiance-iq8`: the 27B as IQ8R, model id `Qwen3.8`, 262,144 tokens. On 2.1.0
   it decoded 20–38% slower than the retired 1.17.0 MXFP4 unit, with GSM8K level
   [runs/2026-11-18-radiance-210-iqr-vs-1170-mxfp4.md].
 - `radiance-qwen4`: Qwen4-35B-A3B (IQ8R with a DFlash2 drafter), model id
-  `Qwen4-35B-A3B`, 300K. It sets no default effort, so its template's own
+  `Qwen4-35B-A3B`, 300K. It is the one in daily use, and pi's default. It sets no default effort, so its template's own
   `high` applies, and it maps `medium` to `high`. Reading the n-gram table from
   disk is as fast as pinning it [runs/2026-12-04-radiance-250-qwen4-trial.md].
   A short trial on 2.6.0 measured 162–351 tok/s single-stream, about 335 tok/s
@@ -95,7 +95,11 @@ itself is unmeasured here; the three carried-over units load on it.
   - Prefill is about 1.6× flash2's.
   - Decode holds 216–235 tok/s to 128K, about 20% under both Qwen units to 64K.
   - Its pool holds one 1M session.
-  - It reasons even when `enable_thinking: false` is sent.
+  - It reasons even when `enable_thinking: false` is sent. Mistral 5 has no off
+    switch: its template takes `reasoning_effort` low, high or max, defaults to
+    high, and renders `enable_thinking: false` as low (per the radiance
+    `mistrallarge5.jinja` published with 1337Hero's NemoChonk build; that the
+    StillDeadcode file embeds the same is assumed).
 
 The KV pool still has to stay big: it is the prefix cache that holds a
 session's conversations [decisions/2026-09-25-radiance-back-to-full-cards.md].
@@ -202,11 +206,11 @@ disabled.
       [runs/2026-12-21-radiance-2120-nano-speed.md]; their quality numbers are
       from 2.1.0 (flash2, iq8) and 2.6.0 (qwen4). Upstream claims ~16.5% faster 32K/64K
       prefill and ~6% faster single-stream decode on Qwen4 35B-A3B IQ8R from
-      2.10.1. That is unverified here. Judge flash2 by real use first.
+      2.10.1. That is unverified here. Judge qwen4 by real use first.
 - [ ] **`radiance-nano` is benched for speed only.** Quality and code are
-      unmeasured, and so is how to turn its thinking off: it ignores
-      `enable_thinking: false` [runs/2026-12-21-radiance-2120-nano-speed.md].
-      Whether images work through the API is unchecked. Its 1M window is the
+      unmeasured [runs/2026-12-21-radiance-2120-nano-speed.md].
+      Image input works through the API (one image, checked by hand on
+      2026-12-21). Its 1M window is the
       model card's. pi compacts near its own context entry, so size that entry
       before judging it at depth.
 - [ ] **Whether `preserve_thinking: false` limits Flash's made-up opening
