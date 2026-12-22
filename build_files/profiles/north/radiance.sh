@@ -91,8 +91,12 @@ QWEN38='    temp: 0.7
 # the .rad's stem when it is not the repo's name.
 write_unit() {
     local unit=$1 model=$2 repo=$3 rev=$4 sha=$5 size=$6 shape=$7 id=$8 name=${9:-$3}
-    local others=() u
-    for u in "${UNITS[@]}"; do [ "$u" = "$unit" ] || others+=("$u.service"); done
+    local others=() earlier=() u seen=''
+    for u in "${UNITS[@]}"; do
+        if [ "$u" = "$unit" ]; then seen=1; continue; fi
+        others+=("$u.service")
+        [ -n "$seen" ] || earlier+=("$u.service")
+    done
 
     cat > "/etc/radiance/$unit.yaml" << YAMLEOF
 server:
@@ -112,6 +116,10 @@ Documentation=file:///usr/share/kinoite/radiance.md
 
 # Every unit wants both cards whole and the same port.
 Conflicts=${others[*]}
+# Without an ordering, systemd runs the conflicting stop and this start at once, and this engine
+# loads while the other still holds the cards. Ordering either way puts the stop first, so each
+# pair is ordered once, by its order in UNITS, and the units form no cycle.
+After=${earlier[*]}
 
 # Bounds a restart loop: a start that fails for a durable reason (fetch, load) would otherwise
 # retry every RestartSec forever.

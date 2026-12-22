@@ -69,8 +69,7 @@ patched-vLLM stack on 2026-10-18
 needs a newer engine moves them all
 [decisions/2026-12-21-one-radiance-engine-pin.md]. That decision also retired the
 three engine-1.17.0 units (27B MXFP4, 27B FP8, and Flash Next FP8/IQ4R). 2.12.0
-itself is unmeasured here, and whether it loads the three carried-over files is
-unverified until each unit starts once.
+itself is unmeasured here; the three carried-over units load on it.
 
 - `radiance-flash2`: Qwen3.8 Flash Next as IQR-V4, model id `Qwen3.8`, 200K.
   It is the one in daily use. On 2.1.0 it was level on code with the 1.17.0 Flash
@@ -188,11 +187,11 @@ disabled.
 
 ### radiance — `radiance.sh`
 
-- [ ] **Start each unit once on 2.12.0.** The changelog for 2.9.0 through
-      2.12.0 says nothing about `.rad` compatibility
-      [decisions/2026-12-21-one-radiance-engine-pin.md]. A unit that fails to
-      load needs its file re-fetched at a newer revision, or the pin held back.
-      Check `journalctl --user -u <unit>` for the `kv:` line and a clean load.
+- [x] **flash2, iq8 and qwen4 load on 2.12.0.** Each was started on north on
+      2026-12-21 and reached `ready`; the files need no re-fetch. Switching
+      straight from one unit to another raced: `Conflicts=` alone let qwen4 start
+      while iq8 still held the cards, and qwen4 failed out of memory until its
+      restart. The units now also carry `After=`, which orders the stop first.
 - [ ] **2.12.0 is unmeasured on every unit.** The last numbers are 2.1.0
       (flash2, iq8) and 2.6.0 (qwen4). Upstream claims ~16.5% faster 32K/64K
       prefill and ~6% faster single-stream decode on Qwen4 35B-A3B IQ8R from
