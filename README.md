@@ -64,10 +64,10 @@ Third-party repo files are removed after install — updates come from CI image 
   | `llamafactory` | the only one that ***trains*** | `systemctl --user start llamafactory` | LLaMA Board `127.0.0.1:7860`, Jupyter `:8889` | `/usr/share/kinoite/llamafactory.md` |
   | `radiance-flash2` | Qwen3.8 Flash Next 177B MoE as IQR-V4, 200K | `systemctl --user start radiance-flash2` | `127.0.0.1:8005` | `/usr/share/kinoite/radiance.md` |
   | `radiance-iq8` | Qwen3.8 27B as IQ8R | `systemctl --user start radiance-iq8` | `127.0.0.1:8005` | `/usr/share/kinoite/radiance.md` |
-  | `radiance-qwen4` | Qwen4-35B-A3B MoE as IQ8R, 300K; the daily driver | `systemctl --user start radiance-qwen4` | `127.0.0.1:8005` | `/usr/share/kinoite/radiance.md` |
-  | `radiance-nano` | NemoChonk-Nano-95B-A7B MoE as IQ8R with MXFP4 experts, 1M | `systemctl --user start radiance-nano` | `127.0.0.1:8005` | `/usr/share/kinoite/radiance.md` |
+  | `radiance-qwen4` | Qwen4-35B-A3B MoE as IQ8R, 300K | `systemctl --user start radiance-qwen4` | `127.0.0.1:8005` | `/usr/share/kinoite/radiance.md` |
+  | `radiance-nano` | NemoChonk-Nano-95B-A7B MoE as IQ8R with MXFP4 experts, 1M; the daily driver | `systemctl --user start radiance-nano` | `127.0.0.1:8005` | `/usr/share/kinoite/radiance.md` |
 
-  The four `radiance*` units all run radiance 2.12.0 and conflict with one another, so starting one stops whichever is running. Stop one with `systemctl --user stop <unit>`.
+  The four `radiance*` units all run radiance 2.13.0 and conflict with one another, so starting one stops whichever is running. Stop one with `systemctl --user stop <unit>`.
 
   First start is slow for two of them and this is expected, not a hang: `lemonade` **pulls** a multi-GB image (15 min), and `llamafactory` **builds** one against AMD's gfx1201 wheels (90 min) because no prebuilt image for this arch exists. Watch `journalctl --user -u <unit> -f`.
 

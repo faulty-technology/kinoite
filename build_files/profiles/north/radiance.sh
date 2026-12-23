@@ -17,8 +17,9 @@ set -ouex pipefail
 # told to read it.
 command -v podman >/dev/null || { echo "radiance.sh: missing podman" >&2; exit 1; }
 
-# radiance 2.12.0.
-IMAGE=docker.io/stilldeadcode/radiance@sha256:492916619739d14bfa5fb972c5e6a87f0d8e0637e65044f7b3daf2873d4460e8
+# radiance 2.13.0. Its image runs as uid 65532, not root, so the mounted model files and YAML have to
+# be world-readable.
+IMAGE=docker.io/stilldeadcode/radiance@sha256:0e00ca2f8243da7e35f79df0eb0a57f76e0d1370034456f96bfada9d5ca0c328
 
 ### 1. Host-side prepare
 install -D -m 0755 /dev/stdin /usr/libexec/kinoite-radiance-prepare << 'PREPAREEOF'
@@ -238,7 +239,9 @@ QWEN4='    tp: 2
 # between VRAM and a 6 GiB pinned host pool; the vision tower and the token embedding live in host
 # RAM. The KV cache is the model's native FP8. The MTP draft head proposes up to 7 tokens, coupled
 # to the target's draw, with an adaptive depth. tp-wire exact keeps the cross-card all-reduce
-# lossless. No sampling or reasoning defaults: the model's own apply.
+# lossless. Sampling is what Mistral's model card recommends; the .rad carries none, and the engine
+# otherwise samples the whole vocabulary at temperature 1. No reasoning default: the template's own
+# applies.
 NANO='    tp: 2
     tp-wire: exact
     placement: expert_tiered
@@ -264,7 +267,10 @@ NANO='    tp: 2
     draft-depth-lag: 1
     draft-depth-load: on
     draft-depth-load-from: 4
-    draft-hybrid: on'
+    draft-hybrid: on
+    temp: 1.0
+    top-p: 1.0
+    min-p: 0.005'
 
 write_unit radiance-flash2 'Qwen3.8 Flash-Next-IQR-V4' qwen3.8-next-flash-iqr-v4 \
     679c943216e5a33da5f458b5da378586219e874b \

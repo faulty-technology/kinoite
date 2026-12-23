@@ -65,11 +65,11 @@ vLLM ships FP8, MTP k=4, prefix caching on, strict tool calling off.
 radiance is StillDeadcode's standalone radiance engine, which replaced the
 patched-vLLM stack on 2026-10-18
 [decisions/2026-10-18-radiance-engine-over-vllm-radiance.md]. Four units serve
-:8005, one at a time, all on one pinned engine, radiance 2.12.0. A model that
+:8005, one at a time, all on one pinned engine, radiance 2.13.0. A model that
 needs a newer engine moves them all
 [decisions/2026-12-21-one-radiance-engine-pin.md]. That decision also retired the
-three engine-1.17.0 units (27B MXFP4, 27B FP8, and Flash Next FP8/IQ4R). 2.12.0
-itself is unmeasured here; the three carried-over units load on it.
+three engine-1.17.0 units (27B MXFP4, 27B FP8, and Flash Next FP8/IQ4R). Only
+`radiance-nano` has been loaded on 2.13.0.
 
 - `radiance-flash2`: Qwen3.8 Flash Next as IQR-V4, model id `Qwen3.8`, 200K.
   On 2.1.0 it was level on code with the 1.17.0 Flash
@@ -79,7 +79,7 @@ itself is unmeasured here; the three carried-over units load on it.
   it decoded 20–38% slower than the retired 1.17.0 MXFP4 unit, with GSM8K level
   [runs/2026-11-18-radiance-210-iqr-vs-1170-mxfp4.md].
 - `radiance-qwen4`: Qwen4-35B-A3B (IQ8R with a DFlash2 drafter), model id
-  `Qwen4-35B-A3B`, 300K. It is the one in daily use, and pi's default. It sets no default effort, so its template's own
+  `Qwen4-35B-A3B`, 300K. It is still pi's default. It sets no default effort, so its template's own
   `high` applies, and it maps `medium` to `high`. Reading the n-gram table from
   disk is as fast as pinning it [runs/2026-12-04-radiance-250-qwen4-trial.md].
   A short trial on 2.6.0 measured 162–351 tok/s single-stream, about 335 tok/s
@@ -89,7 +89,8 @@ itself is unmeasured here; the three carried-over units load on it.
   unmeasured.
 - `radiance-nano`: NemoChonk-Nano-95B-A7B (Mistral 5 Nano) as IQ8R with native
   MXFP4 experts and an MTP draft head, model id `NemoChonk-Nano-95B-A7B`, with
-  its model card's two-card settings unchanged (1M window, native FP8 KV). Its
+  its model card's two-card settings unchanged (1M window, native FP8 KV) and
+  Mistral's recommended sampling. It is the one in daily use. Its
   first speed run, against flash2 and qwen4 on 2.12.0
   [runs/2026-12-21-radiance-2120-nano-speed.md]:
   - Prefill is about 1.6× flash2's.
@@ -201,6 +202,11 @@ disabled.
       straight from one unit to another raced: `Conflicts=` alone let qwen4 start
       while iq8 still held the cards, and qwen4 failed out of memory until its
       restart. The units now also carry `After=`, which orders the stop first.
+- [ ] **Only `radiance-nano` has been loaded on 2.13.0.** On 2026-12-23 it served
+      on north from a hand-run container with the shipped YAML, as the image's uid
+      65532. The other three passed `--check` only. Swapping 2.12.0 and 2.13.0
+      live fails with `cannot bind` until the old connections' TIME_WAIT (about a
+      minute) runs out, because the two set different port-reuse options.
 - [ ] **2.12.0 is measured for speed only, and not on iq8.** flash2 and qwen4
       have radeng speed numbers on 2.12.0
       [runs/2026-12-21-radiance-2120-nano-speed.md]; their quality numbers are

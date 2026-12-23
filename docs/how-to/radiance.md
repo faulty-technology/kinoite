@@ -1,7 +1,7 @@
 ---
 type: How-To
 title: "kinoite-north: radiance engine units (rootless Quadlet)"
-description: "Four rootless Quadlet units on StillDeadcode's radiance engine 2.12.0 (C++/HIP, no vLLM), one port, one at a time: radiance-flash2 (Qwen3.8 Flash Next as IQR-V4), radiance-iq8 (Qwen3.8 27B as IQ8R), radiance-qwen4 (Qwen4-35B-A3B as IQ8R) and radiance-nano (NemoChonk-Nano-95B-A7B as IQ8R with MXFP4 experts). Ship at /etc/containers/systemd/users/radiance-{flash2,iq8,qwen4,nano}.container, not enabled."
+description: "Four rootless Quadlet units on StillDeadcode's radiance engine 2.13.0 (C++/HIP, no vLLM), one port, one at a time: radiance-flash2 (Qwen3.8 Flash Next as IQR-V4), radiance-iq8 (Qwen3.8 27B as IQ8R), radiance-qwen4 (Qwen4-35B-A3B as IQ8R) and radiance-nano (NemoChonk-Nano-95B-A7B as IQ8R with MXFP4 experts). Ship at /etc/containers/systemd/users/radiance-{flash2,iq8,qwen4,nano}.container, not enabled."
 ---
 
 # kinoite-north: radiance engine units (rootless Quadlet)
@@ -11,7 +11,7 @@ description: "Four rootless Quadlet units on StillDeadcode's radiance engine 2.1
 > `radiance.md`) are here in `/usr/share/kinoite/`.
 
 Four units serve models on StillDeadcode's radiance engine (C++/HIP, no vLLM),
-all on port 8005 and all on the same pinned engine, radiance 2.12.0:
+all on port 8005 and all on the same pinned engine, radiance 2.13.0:
 
 | Unit              | Model                                      | Model id                 | First download |
 | ----------------- | ------------------------------------------ | ------------------------ | -------------- |
@@ -83,7 +83,7 @@ experts, MTP drafting.
   runs: `journalctl --user -u radiance-flash2 | grep -iE 'coupled|draft depth|draft suffix'`.
 - **Measured on 2.1.0:** code scores level with the FP8 build on 1.17.0 and
   about 1.8× its per-stream decode in real use
-  (docs/runs/2026-11-19-radiance-210-flash-iqr-code.md). 2.12.0 is not measured
+  (docs/runs/2026-11-19-radiance-210-flash-iqr-code.md). 2.13.0 is not measured
   here.
 
 ### `radiance-iq8`
@@ -95,7 +95,7 @@ DFlash2 drafter.
 - **Measured on 2.1.0:** prefill 7–12% and decode 20–38% slower than MXFP4 on
   engine 1.17.0, with GSM8K level
   (docs/runs/2026-11-18-radiance-210-iqr-vs-1170-mxfp4.md). Code is not benched.
-  2.12.0 is not measured here.
+  2.13.0 is not measured here.
 
 ### `radiance-qwen4`
 
@@ -114,7 +114,7 @@ passes both.
   pinned (docs/runs/2026-12-04-radiance-250-qwen4-trial.md).
 - **Measured on 2.6.0:** 162–351 tok/s single-stream decode with thinking off,
   about 335 tok/s combined over four streams, and prefill about 12,400 tok/s at
-  41K tokens (docs/runs/2026-12-06-radiance-260-qwen4.md). 2.12.0 is not
+  41K tokens (docs/runs/2026-12-06-radiance-260-qwen4.md). 2.13.0 is not
   measured here.
 
 ### `radiance-nano`
@@ -162,8 +162,8 @@ HTTP 400, which names the levels it accepts. Reasoning text arrives in
 `"chat_template_kwargs": {"reasoning_effort": "none"}` is refused with HTTP 400.
 
 Sampling: on the three Qwen units, unset fields default to temperature 0.7,
-top-p 0.95 and top-k 20. `radiance-nano` sets none, so the model's own apply. A
-request that names a field keeps its own value. `curl -s
+top-p 0.95 and top-k 20. On `radiance-nano` they default to temperature 1.0,
+top-p 1.0 and min-p 0.005, as Mistral's model card recommends. A request that names a field keeps its own value. `curl -s
 127.0.0.1:8005/server_info` lists every effective default under
 `request_defaults`.
 
