@@ -4,6 +4,11 @@ Newest first. One bullet per change to the bundle's structure or metadata; a new
 doc gets its family `index.md` line and a bullet here (see
 [how-to/maintain-okf-bundle](how-to/maintain-okf-bundle.md)).
 
+## 2026-12-24
+
+- **New decision**: [decisions/2026-12-24-one-radiance-server.md](decisions/2026-12-24-one-radiance-server.md) —
+  one `radiance.service` replaces the four per-model units and adds Muse Glimmer 1.5.
+
 ## 2026-12-21
 
 - **New run**: [runs/2026-12-21-radiance-2120-nano-speed.md](runs/2026-12-21-radiance-2120-nano-speed.md) —

@@ -14,8 +14,7 @@ ALLOY_HOST=north ALLOY_ENDPOINT=http://nuc:31432 "$SHARED/alloy.sh"
 sed -i '/^Documentation=https:\/\/grafana.com/a Documentation=file:///usr/share/kinoite/radiance.md' \
     /etc/containers/systemd/alloy.container
 
-# Every radiance unit serves the same port, so one target covers whichever is running; up == 0
-# while none is. Feeds the batch processor defined in journal.alloy.
+# One target covers whichever model radiance has loaded; up == 0 while the unit is stopped. Feeds the batch processor defined in journal.alloy.
 install -D -m 0644 /dev/stdin /etc/alloy/radiance.alloy << 'ALLOYEOF'
 prometheus.scrape "radiance" {
   targets         = [{"__address__" = "127.0.0.1:8005", "instance" = "north"}]

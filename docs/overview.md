@@ -38,7 +38,7 @@ wants most of both cards.
     lemonade    :13305   llama.cpp GGUF, the decode path
     vLLM        :8000    + Open WebUI :3000, the OpenAI surface
     LLaMA-Factory :7860  + Jupyter :8889, the only one that trains
-    radiance    :8005    the radiance engine: Flash Next, Qwen3.8 27B, Qwen4-35B-A3B or NemoChonk-Nano
+    radiance    :8005    the radiance engine: five models, swapped by request
 
 lemonade ships Q6_K seeds with MTP and `-sm tensor` on the seven Qwen3.8-27B
 recipes (four stock Unsloth, three DavidAU `-Turbo` uncensored fine-tune), plus
@@ -64,31 +64,28 @@ vLLM ships FP8, MTP k=4, prefix caching on, strict tool calling off.
 
 radiance is StillDeadcode's standalone radiance engine, which replaced the
 patched-vLLM stack on 2026-10-18
-[decisions/2026-10-18-radiance-engine-over-vllm-radiance.md]. Four units serve
-:8005, one at a time, all on one pinned engine, radiance 2.13.0. A model that
-needs a newer engine moves them all
-[decisions/2026-12-21-one-radiance-engine-pin.md]. That decision also retired the
-three engine-1.17.0 units (27B MXFP4, 27B FP8, and Flash Next FP8/IQ4R). Only
-`radiance-nano` has been loaded on 2.13.0.
+[decisions/2026-10-18-radiance-engine-over-vllm-radiance.md]. One unit,
+`radiance`, serves five models on :8005 on radiance 2.13.0 and swaps them by the
+model id in a request, one on the cards at a time
+[decisions/2026-12-24-one-radiance-server.md]. All five have loaded on 2.13.0.
 
-- `radiance-flash2`: Qwen3.8 Flash Next as IQR-V4, model id `Qwen3.8`, 200K.
+- `Qwen3.8-Flash-Next` (also `Qwen3.8`): IQR-V4, 200K.
   On 2.1.0 it was level on code with the 1.17.0 Flash
   build and decoded about 1.8× faster per stream in real use
   [runs/2026-11-19-radiance-210-flash-iqr-code.md].
-- `radiance-iq8`: the 27B as IQ8R, model id `Qwen3.8`, 262,144 tokens. On 2.1.0
+- `Qwen3.8-27B`: IQ8R, 262,144 tokens. On 2.1.0
   it decoded 20–38% slower than the retired 1.17.0 MXFP4 unit, with GSM8K level
   [runs/2026-11-18-radiance-210-iqr-vs-1170-mxfp4.md].
-- `radiance-qwen4`: Qwen4-35B-A3B (IQ8R with a DFlash2 drafter), model id
-  `Qwen4-35B-A3B`, 300K. It is still pi's default. It sets no default effort, so its template's own
-  `high` applies, and it maps `medium` to `high`. Reading the n-gram table from
+- `Qwen4-35B-A3B`: IQ8R with a DFlash2 drafter, 300K. It is still pi's default.
+  It sets no default effort, so its template's own `high` applies, and it maps `medium` to `high`. Reading the n-gram table from
   disk is as fast as pinning it [runs/2026-12-04-radiance-250-qwen4-trial.md].
   A short trial on 2.6.0 measured 162–351 tok/s single-stream, about 335 tok/s
   combined over four streams and a 2.08M-token KV pool at int8 KV
   [runs/2026-12-06-radiance-260-qwen4.md]. It now runs a bf16 KV cache, set
-  explicitly, which roughly halves the pool; its size and speed there are
-  unmeasured.
-- `radiance-nano`: NemoChonk-Nano-95B-A7B (Mistral 5 Nano) as IQ8R with native
-  MXFP4 experts and an MTP draft head, model id `NemoChonk-Nano-95B-A7B`, with
+  explicitly, with a 1.01M-token pool
+  [decisions/2026-12-24-one-radiance-server.md]; its speed there is unmeasured.
+- `NemoChonk-Nano-95B-A7B` (Mistral 5 Nano): IQ8R with native MXFP4 experts and an
+  MTP draft head, with
   its model card's two-card settings unchanged (1M window, native FP8 KV) and
   Mistral's recommended sampling. It is the one in daily use. Its
   first speed run, against flash2 and qwen4 on 2.12.0
@@ -101,6 +98,8 @@ three engine-1.17.0 units (27B MXFP4, 27B FP8, and Flash Next FP8/IQ4R). Only
     high, and renders `enable_thinking: false` as low (per the radiance
     `mistrallarge5.jinja` published with 1337Hero's NemoChonk build; that the
     StillDeadcode file embeds the same is assumed).
+- `Muse-Glimmer-1.5-30B`: dense, IQ8R, 512K. Slower than Nano throughout
+  [decisions/2026-12-24-one-radiance-server.md]; being tried in pi.
 
 The KV pool still has to stay big: it is the prefix cache that holds a
 session's conversations [decisions/2026-09-25-radiance-back-to-full-cards.md].
@@ -202,18 +201,13 @@ disabled.
       straight from one unit to another raced: `Conflicts=` alone let qwen4 start
       while iq8 still held the cards, and qwen4 failed out of memory until its
       restart. The units now also carry `After=`, which orders the stop first.
-- [ ] **Only `radiance-nano` has been loaded on 2.13.0.** On 2026-12-23 it served
-      on north from a hand-run container with the shipped YAML, as the image's uid
-      65532. The other three passed `--check` only. Swapping 2.12.0 and 2.13.0
-      live fails with `cannot bind` until the old connections' TIME_WAIT (about a
-      minute) runs out, because the two set different port-reuse options.
 - [ ] **2.12.0 is measured for speed only, and not on iq8.** flash2 and qwen4
       have radeng speed numbers on 2.12.0
       [runs/2026-12-21-radiance-2120-nano-speed.md]; their quality numbers are
       from 2.1.0 (flash2, iq8) and 2.6.0 (qwen4). Upstream claims ~16.5% faster 32K/64K
       prefill and ~6% faster single-stream decode on Qwen4 35B-A3B IQ8R from
       2.10.1. That is unverified here. Judge qwen4 by real use first.
-- [ ] **`radiance-nano` is benched for speed only.** Quality and code are
+- [ ] **Nano is benched for speed only.** Quality and code are
       unmeasured [runs/2026-12-21-radiance-2120-nano-speed.md].
       Image input works through the API (one image, checked by hand on
       2026-12-21). Its 1M window is the
@@ -225,7 +219,7 @@ disabled.
       system instructions". The text appears in none of pi's messages, and it
       almost always comes right after an ordinary tool result. It shows up from
       the start of a session and gets more frequent past about 100K. The dense
-      27B has not shown it. `radiance-flash2` sets `preserve_thinking: false`,
+      27B has not shown it. `Qwen3.8-Flash-Next` sets `preserve_thinking: false`,
       which does not stop the opening but keeps earlier copies out of the
       prompt. The cost is that the model also loses its earlier reasoning
       whenever pi delivers a background-job notice, because the template treats
