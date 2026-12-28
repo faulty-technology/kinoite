@@ -223,6 +223,8 @@ models:
   # Meta's model card recommends. The bf16 KV pool holds about three and a half full windows. The
   # template is the repo's fixed one: the baked one rescans the whole conversation for every tool
   # result, and the engine refuses a long tool-call session once that passes its step budget.
+  # The drafter can draft 15 tokens a step, which `auto` would use; 7 decodes faster with several
+  # requests running.
   Muse-Glimmer-1.5-30B:
     model: /models/muse-glimmer-1.5-30b-iq8r-dflash.rad
     override-chat-template: /models/chat_template-fixed.jinja
@@ -231,7 +233,7 @@ models:
     max-model-len: 524288
     max-num-seqs: 8
     kv-cache-dtype: bf16
-    num-speculative-tokens: auto
+    num-speculative-tokens: 7
     reasoning-effort-map: {max: xhigh, minimal: low}
     temp: 1.0
     top-p: 0.95
