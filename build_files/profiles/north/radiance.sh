@@ -15,9 +15,10 @@ IMAGE=docker.io/stilldeadcode/radiance@sha256:0e00ca2f8243da7e35f79df0eb0a57f76e
 ### 1. Host-side prepare
 install -D -m 0755 /dev/stdin /usr/libexec/kinoite-radiance-prepare << 'PREPAREEOF'
 #!/bin/bash
-# ExecStartPre of radiance.service, on the host, once per model. Makes sure the pinned .rad
+# ExecStartPre of radiance.service, on the host, once per pinned file. Makes sure the .rad
 # container is on disk, downloading it when missing and checking its sha256 once. <repo> is the
-# Hugging Face owner/name; <file> is the .rad's stem, and the repo's name when left out.
+# Hugging Face owner/name; <file> is the .rad's stem, and the repo's name when left out, or a
+# chat template's full .jinja name.
 set -euo pipefail
 
 usage="usage: kinoite-radiance-prepare <models-dir> <repo> <rev> <sha256> [<file>]"
@@ -26,7 +27,8 @@ repo=${2:?$usage}
 rev=${3:?$usage}
 sha=${4:?$usage}
 name=${5:-${repo##*/}}
-rad=$models/$name.rad
+case $name in *.jinja) file=$name ;; *) file=$name.rad ;; esac
+rad=$models/$file
 # Written after a full-file check, so later starts skip hashing 31–122 GB each.
 ok=$rad.sha256-ok
 
@@ -48,7 +50,7 @@ fi
 part=$rad.$rev.part
 echo "kinoite-radiance-prepare: fetching $name"
 curl -fLC - --retry 5 --retry-delay 10 -sS -o "$part" \
-    "https://huggingface.co/$repo/resolve/$rev/$name.rad"
+    "https://huggingface.co/$repo/resolve/$rev/$file"
 echo "kinoite-radiance-prepare: checking sha256"
 got=$(sha256sum "$part" | cut -c1-64)
 if [ "$got" != "$sha" ]; then
@@ -218,9 +220,12 @@ models:
     reasoning-effort-map: {high: xhigh, max: xhigh, minimal: low}
 
   # Muse Glimmer 1.5 30B, dense, as IQ8R with a merged DFlash2 drafter, all in VRAM. Sampling is what
-  # Meta's model card recommends. The bf16 KV pool holds about three and a half full windows.
+  # Meta's model card recommends. The bf16 KV pool holds about three and a half full windows. The
+  # template is the repo's fixed one: the baked one rescans the whole conversation for every tool
+  # result, and the engine refuses a long tool-call session once that passes its step budget.
   Muse-Glimmer-1.5-30B:
     model: /models/muse-glimmer-1.5-30b-iq8r-dflash.rad
+    override-chat-template: /models/chat_template-fixed.jinja
     tp: 2
     placement: all_vram
     max-model-len: 524288
@@ -233,7 +238,7 @@ models:
     top-k: 64
 YAMLEOF
 
-# The pinned files: <repo> <rev> <sha256> [<file>], one per model above.
+# The pinned files: <repo> <rev> <sha256> [<file>], one per file named above.
 PREPARE=
 while read -r pin; do
     PREPARE+="ExecStartPre=/usr/libexec/kinoite-radiance-prepare %h/.local/share/models/radiance-engine $pin"$'\n'
@@ -243,6 +248,7 @@ StillDeadcode/qwen4-35b-a3b-iq8r-rtn 7e3f4bfd8a54687af4be6066ee30508b51b7e84b 0d
 StillDeadcode/qwen3.8-next-flash-iqr-v4 679c943216e5a33da5f458b5da378586219e874b 25aff8c950f4b823bc8b77c8184ed48827cb47058ffce08ae2c83b12e021fea0
 StillDeadcode/qwen3.8-27b-iq8r-dflash c127a34140e4cbc5c7c1a1925810f323b3f10920 9388f4c0d1a050b1254f5a9c0e47b7fbf753248792a29b5072f9698957badfcc
 60k41p/muse-glimmer-1.5-30b-iq8r-dflash 93671597105e27181ec425642fdba101d9051a04 d85bd9207ec6681836c8e59bc5c914e2747e817501270113bd53edf345c6ebfc
+60k41p/muse-glimmer-1.5-30b-iq8r-dflash 6215fa9ba5adad97b4a18de761de6ff8f04b200d 691df69589d32fb211e3bd7ad319643e904dc0c8e85da050eda6f7ab0a78d9c6 chat_template-fixed.jinja
 PINSEOF
 
 cat > /etc/containers/systemd/users/radiance.container << QUADLETEOF
@@ -311,8 +317,8 @@ install -D -m 0644 /ctx/docs/how-to/radiance.md /usr/share/kinoite/radiance.md
 awk '/^\[Service\]/{s=1} s && /^Environment=/{print FILENAME": Environment= under [Service] — belongs in [Container]"; bad=1} END{exit bad?1:0}' \
     /etc/containers/systemd/users/radiance.container \
     || { echo "radiance.sh: bad key placement in radiance.container (see above)" >&2; exit 1; }
-# Every model file named in the YAML has a pin that fetches it.
+# Every model file and template named in the YAML has a pin that fetches it.
 while read -r f; do
     grep -qE "[/ ]$f\$|/$f [0-9a-f]{40} [0-9a-f]{64}\$" /etc/containers/systemd/users/radiance.container \
-        || { echo "radiance.sh: $f.rad has no pin" >&2; exit 1; }
-done < <(sed -n 's#^ *model: /models/\(.*\)\.rad$#\1#p' /etc/radiance/radiance.yaml)
+        || { echo "radiance.sh: $f has no pin" >&2; exit 1; }
+done < <(sed -n -e 's#^ *model: /models/\(.*\)\.rad$#\1#p' -e 's#^ *override-chat-template: /models/##p' /etc/radiance/radiance.yaml)

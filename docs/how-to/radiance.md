@@ -155,6 +155,9 @@ file's repo names it Mistral 5 Nano.
 Meta's Muse Glimmer 1.5, dense, as `muse-glimmer-1.5-30b-iq8r-dflash.rad` (built
 by 60k41p): an int8 trunk with a merged DFlash2 drafter.
 - **Settings:** a 524,288-token window, 8 sequences and a bf16 KV cache.
+- **Its chat template is a separate file,** `chat_template-fixed.jinja`, from the
+  same repo. With the one inside the `.rad`, the engine refuses very long
+  tool-call sessions.
 - **Measured on 2.13.0:** well under Nano's speed for both prefill and decode
   (docs/decisions/2026-12-24-one-radiance-server.md). Quality is not measured
   here.
@@ -224,6 +227,7 @@ its pin from build_files/profiles/north/radiance.sh and update the box. Then:
     rm ~/.local/share/models/radiance-engine/qwen4-35b-a3b-iq8r-df2.rad*
     rm ~/.local/share/models/radiance-engine/mistral-5-nano-iq8r-rtn.rad*
     rm ~/.local/share/models/radiance-engine/muse-glimmer-1.5-30b-iq8r-dflash.rad*
+    rm ~/.local/share/models/radiance-engine/chat_template-fixed.jinja*
 
 These files belong to models that no longer ship, and nothing uses them (about
 172 GB together):
