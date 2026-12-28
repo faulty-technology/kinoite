@@ -4,6 +4,12 @@ Newest first. One bullet per change to the bundle's structure or metadata; a new
 doc gets its family `index.md` line and a bullet here (see
 [how-to/maintain-okf-bundle](how-to/maintain-okf-bundle.md)).
 
+## 2026-12-28
+
+- **New run**: [runs/2026-12-28-radiance-2130-glimmer-nano-code.md](runs/2026-12-28-radiance-2130-glimmer-nano-code.md) —
+  Glimmer 1.5 and Nano on Polyglot and LiveCodeBench at two thinking levels each, and Glimmer's
+  drafter depth.
+
 ## 2026-12-24
 
 - **New decision**: [decisions/2026-12-24-one-radiance-server.md](decisions/2026-12-24-one-radiance-server.md) —

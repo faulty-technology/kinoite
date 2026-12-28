@@ -145,8 +145,10 @@ file's repo names it Mistral 5 Nano.
   on reasoning first.
 - **Measured on 2.12.0:** prefill about 11,100–12,100 tok/s, about 1.6× flash2;
   decode 216–235 tok/s from 8K to 128K, about 20% under flash2 and qwen4 to
-  64K (docs/runs/2026-12-21-radiance-2120-nano-speed.md). Quality and code are
-  not measured here.
+  64K (docs/runs/2026-12-21-radiance-2120-nano-speed.md).
+- **Code on 2.13.0:** at `high`, 83.3% on LiveCodeBench and 70.7% on Polyglot.
+  `max` takes about twice as long and, with replies capped at 40,960 tokens,
+  drops LiveCodeBench to 70.7% (docs/runs/2026-12-28-radiance-2130-glimmer-nano-code.md).
 - **It takes images.** Send them as `image_url` parts; the vision tower runs
   from host RAM.
 
@@ -155,12 +157,15 @@ file's repo names it Mistral 5 Nano.
 Meta's Muse Glimmer 1.5, dense, as `muse-glimmer-1.5-30b-iq8r-dflash.rad` (built
 by 60k41p): an int8 trunk with a merged DFlash2 drafter.
 - **Settings:** a 524,288-token window, 8 sequences and a bf16 KV cache.
+  Drafting proposes 7 tokens a step.
 - **Its chat template is a separate file,** `chat_template-fixed.jinja`, from the
   same repo. With the one inside the `.rad`, the engine refuses very long
   tool-call sessions.
-- **Measured on 2.13.0:** well under Nano's speed for both prefill and decode
-  (docs/decisions/2026-12-24-one-radiance-server.md). Quality is not measured
-  here.
+- **Speed on 2.13.0:** well under Nano's for both prefill and decode
+  (docs/decisions/2026-12-24-one-radiance-server.md).
+- **Code on 2.13.0:** at `xhigh`, 89.1% on LiveCodeBench and 81.3% on Polyglot.
+  At `medium`, 85.3% and 74.2%, in about the time Nano takes at `high`
+  (docs/runs/2026-12-28-radiance-2130-glimmer-nano-code.md).
 - **It still reasons with thinking off,** though the engine lists `none` as off.
 
 ## Thinking, and what clients may send
