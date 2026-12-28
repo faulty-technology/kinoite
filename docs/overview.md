@@ -76,7 +76,7 @@ model id in a request, one on the cards at a time
 - `Qwen3.8-27B`: IQ8R, 262,144 tokens. On 2.1.0
   it decoded 20–38% slower than the retired 1.17.0 MXFP4 unit, with GSM8K level
   [runs/2026-11-18-radiance-210-iqr-vs-1170-mxfp4.md].
-- `Qwen4-35B-A3B`: IQ8R with a DFlash2 drafter, 300K. It is still pi's default.
+- `Qwen4-35B-A3B`: IQ8R with a DFlash2 drafter, 300K.
   It sets no default effort, so its template's own `high` applies, and it maps `medium` to `high`. Reading the n-gram table from
   disk is as fast as pinning it [runs/2026-12-04-radiance-250-qwen4-trial.md].
   A short trial on 2.6.0 measured 162–351 tok/s single-stream, about 335 tok/s
@@ -87,7 +87,7 @@ model id in a request, one on the cards at a time
 - `NemoChonk-Nano-95B-A7B` (Mistral 5 Nano): IQ8R with native MXFP4 experts and an
   MTP draft head, with
   its model card's two-card settings unchanged (1M window, native FP8 KV) and
-  Mistral's recommended sampling. It is the one in daily use. Its
+  Mistral's recommended sampling. It is the one in daily use and pi's default. Its
   first speed run, against flash2 and qwen4 on 2.12.0
   [runs/2026-12-21-radiance-2120-nano-speed.md]:
   - Prefill is about 1.6× flash2's.
