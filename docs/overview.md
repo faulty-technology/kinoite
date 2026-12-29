@@ -207,8 +207,8 @@ disabled.
       from 2.1.0 (flash2, iq8) and 2.6.0 (qwen4). Upstream claims ~16.5% faster 32K/64K
       prefill and ~6% faster single-stream decode on Qwen4 35B-A3B IQ8R from
       2.10.1. That is unverified here. Judge qwen4 by real use first.
-- [ ] **Nano is benched for speed only.** Quality and code are
-      unmeasured [runs/2026-12-21-radiance-2120-nano-speed.md].
+- [ ] **Nano is not judged at depth.** Its code scores are in
+      [runs/2026-12-29-radiance-2130-code-higher-cap.md].
       Image input works through the API (one image, checked by hand on
       2026-12-21). Its 1M window is the
       model card's. pi compacts near its own context entry, so size that entry

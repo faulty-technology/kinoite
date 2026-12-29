@@ -4,6 +4,12 @@ Newest first. One bullet per change to the bundle's structure or metadata; a new
 doc gets its family `index.md` line and a bullet here (see
 [how-to/maintain-okf-bundle](how-to/maintain-okf-bundle.md)).
 
+## 2026-12-29
+
+- **New run**: [runs/2026-12-29-radiance-2130-code-higher-cap.md](runs/2026-12-29-radiance-2130-code-higher-cap.md) —
+  Flash Next and Qwen4 code benches on 2.13.0, and LiveCodeBench's unanswered problems rerun at a
+  131,072-token cap for Flash Next, Nano and Glimmer.
+
 ## 2026-12-28
 
 - **New run**: [runs/2026-12-28-radiance-2130-glimmer-nano-code.md](runs/2026-12-28-radiance-2130-glimmer-nano-code.md) —

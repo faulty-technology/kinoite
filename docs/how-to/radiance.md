@@ -95,8 +95,9 @@ experts, MTP drafting.
   runs: `journalctl --user -u radiance | grep -iE 'coupled|draft depth|draft suffix'`.
 - **Measured on 2.1.0:** code scores level with the FP8 build on 1.17.0 and
   about 1.8× its per-stream decode in real use
-  (docs/runs/2026-11-19-radiance-210-flash-iqr-code.md). 2.13.0 is not measured
-  here.
+  (docs/runs/2026-11-19-radiance-210-flash-iqr-code.md).
+- **Code on 2.13.0:** at `medium`, 84.0% on Polyglot, and 85.3% on LiveCodeBench
+  with replies capped at 131,072 tokens (docs/runs/2026-12-29-radiance-2130-code-higher-cap.md).
 
 ### `Qwen3.8-27B`
 
@@ -123,8 +124,9 @@ drafter. The file's name is not its repo's (`qwen4-35b-a3b-iq8r-rtn`).
   pinned (docs/runs/2026-12-04-radiance-250-qwen4-trial.md).
 - **Measured on 2.6.0:** 162–351 tok/s single-stream decode with thinking off,
   about 335 tok/s combined over four streams, and prefill about 12,400 tok/s at
-  41K tokens (docs/runs/2026-12-06-radiance-260-qwen4.md). 2.13.0 is not
-  measured here.
+  41K tokens (docs/runs/2026-12-06-radiance-260-qwen4.md).
+- **Code on 2.13.0:** 55.6% on Polyglot at `high`, the lowest of the four models
+  tested (docs/runs/2026-12-29-radiance-2130-code-higher-cap.md).
 
 ### `NemoChonk-Nano-95B-A7B`
 
@@ -146,9 +148,10 @@ file's repo names it Mistral 5 Nano.
 - **Measured on 2.12.0:** prefill about 11,100–12,100 tok/s, about 1.6× flash2;
   decode 216–235 tok/s from 8K to 128K, about 20% under flash2 and qwen4 to
   64K (docs/runs/2026-12-21-radiance-2120-nano-speed.md).
-- **Code on 2.13.0:** at `high`, 83.3% on LiveCodeBench and 70.7% on Polyglot.
-  `max` takes about twice as long and, with replies capped at 40,960 tokens,
-  drops LiveCodeBench to 70.7% (docs/runs/2026-12-28-radiance-2130-glimmer-nano-code.md).
+- **Code on 2.13.0:** at `high`, 70.7% on Polyglot
+  (docs/runs/2026-12-28-radiance-2130-glimmer-nano-code.md), and 89.1% on
+  LiveCodeBench with replies capped at 131,072 tokens. `max` thinks for longer
+  and scores no better there, 87.4% (docs/runs/2026-12-29-radiance-2130-code-higher-cap.md).
 - **It takes images.** Send them as `image_url` parts; the vision tower runs
   from host RAM.
 
@@ -163,9 +166,11 @@ by 60k41p): an int8 trunk with a merged DFlash2 drafter.
   tool-call sessions.
 - **Speed on 2.13.0:** well under Nano's for both prefill and decode
   (docs/decisions/2026-12-24-one-radiance-server.md).
-- **Code on 2.13.0:** at `xhigh`, 89.1% on LiveCodeBench and 81.3% on Polyglot.
-  At `medium`, 85.3% and 74.2%, in about the time Nano takes at `high`
-  (docs/runs/2026-12-28-radiance-2130-glimmer-nano-code.md).
+- **Code on 2.13.0:** at `xhigh`, 81.3% on Polyglot, and at `medium` 74.2%, in
+  about the time Nano takes at `high`
+  (docs/runs/2026-12-28-radiance-2130-glimmer-nano-code.md). On LiveCodeBench,
+  with replies capped at 131,072 tokens, 93.3% and 85.3%
+  (docs/runs/2026-12-29-radiance-2130-code-higher-cap.md).
 - **It still reasons with thinking off,** though the engine lists `none` as off.
 
 ## Thinking, and what clients may send
